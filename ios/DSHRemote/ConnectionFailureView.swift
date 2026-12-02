@@ -25,8 +25,10 @@ final class ConnectionFailureView: UIView {
   private let detail = UILabel()
   private let iconBox = UIView()
   private let hint = UIView()
+  /// Shown only while another paired computer exists to switch to.
+  private var switcher = UIButton()
 
-  init(retry: UIAction, scan: UIAction?, paste: UIAction) {
+  init(retry: UIAction, scan: UIAction?, paste: UIAction, switchMachine: UIAction) {
     super.init(frame: .zero)
     accessibilityIdentifier = "connection-failure"
     accessibilityViewIsModal = true
@@ -107,7 +109,10 @@ final class ConnectionFailureView: UIView {
     secondary.distribution = .fillEqually
     if let scan { secondary.addArrangedSubview(Self.button("扫码配对", image: "ErrorQR", action: scan)) }
     secondary.addArrangedSubview(Self.button("粘贴链接", image: "ErrorLink", action: paste))
-    let footer = UIStackView(arrangedSubviews: [primary, secondary])
+    switcher = Self.button("切换电脑", image: "ErrorComputer", action: switchMachine)
+    switcher.accessibilityIdentifier = "switch-machine"
+    switcher.isHidden = true
+    let footer = UIStackView(arrangedSubviews: [primary, switcher, secondary])
     footer.axis = .vertical
     footer.spacing = 12
 
@@ -151,8 +156,9 @@ final class ConnectionFailureView: UIView {
     hint.layer.borderColor = border
   }
 
-  func show(_ message: String) {
+  func show(_ message: String, canSwitch: Bool = false) {
     detail.text = message
+    switcher.isHidden = !canSwitch
     isHidden = false
   }
 

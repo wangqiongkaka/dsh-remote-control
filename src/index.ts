@@ -8,7 +8,7 @@ import {
   type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse,
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,6 +19,9 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneDocument, remoteErrorDocument } from './phone-document.ts'
 import { computerFiles } from './remote-files.ts'
 import { notificationSettings, pushBark, watchSessions, type BarkConfig } from './notify.ts'
+import {
+  cookieValue, machineOrigin, machinesCookie, MACHINE_NAME_LIMIT, MACHINES_COOKIE, parseMachines, publicPort, withMachine,
+} from './machines.ts'
 
 export const name = 'dsh-remote-control'
 export const inject = ['connection', 'webServer', 'workspaceRegistry']
@@ -48,6 +51,8 @@ export interface Config {
   phoneSilenceMs: number
   /** Maximum visible rows in the phone Agent board list before scrolling inside. */
   agentBoardRows: number
+  /** This computer's name in the phone's computer switcher; defaults to the host name. */
+  machineName?: string
 }
 
 const SSH_DESTINATION = /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|[A-Fa-f0-9:]+|\[[A-Fa-f0-9:]+\])$/u
@@ -71,6 +76,7 @@ export const Config: z<Config> = z.object({
   stopTimeoutMs: z.natural().min(1_000).default(5_000),
   phoneSilenceMs: z.natural().min(1_000).default(60_000),
   agentBoardRows: z.natural().min(1).default(DEFAULT_AGENT_BOARD_ROWS),
+  machineName: z.string().min(1).max(MACHINE_NAME_LIMIT),
 })
 
 /** Public proxy plus the upgraded sockets `closeAllConnections()` does not reach. */
@@ -179,10 +185,6 @@ function savePairing(pairing: Pairing | undefined): void {
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('base64url')
-}
-
-function cookieValue(raw: string | undefined): string | undefined {
-  return raw?.split(';').map(part => part.trim()).find(part => part.startsWith('dsh-remote-control='))?.slice('dsh-remote-control='.length)
 }
 
 function equalToken(actual: string | undefined, expected: string): boolean {
@@ -364,12 +366,19 @@ function tunnel(
 }
 
 /** Explain a refused page without exposing the scanned token or loading protected assets. */
-function remoteFailure(res: ServerResponse, status: number, reason: string): void {
+function remoteFailure(
+  res: ServerResponse, status: number, reason: string, others: { name: string; url: string }[] = [],
+): void {
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
     'referrer-policy': 'no-referrer', 'x-dsh-remote-control': status === 401 ? 'unpaired' : 'refused',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-  }).end(remoteErrorDocument(reason))
+  }).end(remoteErrorDocument(reason, others))
+}
+
+/** The name the phone's computer switcher shows for this computer. */
+function machineName(config: Config): string {
+  return config.machineName ?? (hostname().replace(/\.local$/u, '').slice(0, MACHINE_NAME_LIMIT) || 'DSH')
 }
 
 /** Pair one phone, then proxy all DSH Web routes through a revocable cookie. */
@@ -384,9 +393,24 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
   let browserExpiresAt = restored === undefined ? 0 : restored.expiresAt === -1 ? Infinity : restored.expiresAt
   let used = false
   const paired = (): boolean => browserHash !== '' && Date.now() < browserExpiresAt
+  const base = new URL(baseUrl)
+  const port = publicPort(base)
+  // Cookies ignore ports, so computers sharing one public host each need their own credential name.
+  // Port 443 keeps the original name, so a phone paired before stays paired.
+  const credential = port === 443 ? 'dsh-remote-control' : 'dsh-remote-control-' + String(port)
+  /** The presented credential; the original name counts until this computer renews it under its own. */
+  const presented = (req: IncomingMessage): string | undefined =>
+    cookieValue(req.headers.cookie, credential) ?? cookieValue(req.headers.cookie, 'dsh-remote-control')
+  /** Other computers this phone has opened on the same public host, for refused pages. */
+  const others = (req: IncomingMessage): { name: string; url: string }[] =>
+    parseMachines(cookieValue(req.headers.cookie, MACHINES_COOKIE)).filter(([listed]) => listed !== port)
+      .map(([listed, name]) => ({ name, url: machineOrigin(base, listed) + '/' }))
+  const fail = (req: IncomingMessage, res: ServerResponse, status: number, reason: string): void => {
+    remoteFailure(res, status, reason, others(req))
+  }
   // Browsers cap persistent cookies at 400 days. Renew the same credential on phone visits
   // without imposing an expiry on server authorization or keeping it after revocation.
-  const browserCookie = (browserToken: string): string => 'dsh-remote-control=' + browserToken + '; Max-Age='
+  const browserCookie = (browserToken: string): string => credential + '=' + browserToken + '; Max-Age='
     + String(config.browserTtlMs === 0 ? 400 * 24 * 60 * 60 : Math.floor(config.browserTtlMs / 1000))
     + '; Path=/; HttpOnly; Secure; SameSite=Lax'
   /** Renew invitations on request, expiry, or use without disturbing the current phone. */
@@ -410,8 +434,11 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
   }
   /** Status refusing a paired-browser request, or undefined when it may reach DSH. */
   const refuse = (req: IncomingMessage, url: URL): number | undefined => {
-    if (req.headers['sec-fetch-site'] === 'cross-site' && (req.method !== 'GET' || url.pathname !== '/')) return 403
-    const browserToken = cookieValue(req.headers.cookie)
+    // Other computers on this host are same-site (ports do not count): like any other site, their
+    // pages may only open this computer's home page, never call it with this phone's credential.
+    const site = req.headers['sec-fetch-site']
+    if ((site === 'cross-site' || site === 'same-site') && (req.method !== 'GET' || url.pathname !== '/')) return 403
+    const browserToken = presented(req)
     if (Date.now() >= browserExpiresAt || browserToken === undefined
       || !equalToken(tokenHash(browserToken), browserHash)) return 401
     if (url.pathname === '/api/remote-control') return 403
@@ -429,7 +456,7 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       const pair = url.searchParams.getAll('pair')
       if (req.method !== 'GET' || url.pathname !== '/' || url.searchParams.size !== 1
         || pair.length !== 1 || pair[0] === '') {
-        remoteFailure(res, 401, '二维码链接格式不正确，请使用完整的二维码链接。')
+        fail(req, res, 401, '二维码链接格式不正确，请使用完整的二维码链接。')
         return
       }
       const invalid = !equalToken(pair[0], ticket)
@@ -441,7 +468,7 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
             'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: '/',
           }).end()
         } else {
-          remoteFailure(res, 401, invalid ? '二维码链接无效或已更新，旧链接不能用于新的配对。'
+          fail(req, res, 401, invalid ? '二维码链接无效或已更新，旧链接不能用于新的配对。'
             : used ? '二维码已使用，只能配对一次。' : '二维码已过期。')
         }
         return
@@ -468,7 +495,7 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
     const status = refuse(req, url)
     if (status !== undefined) {
       if (req.method === 'GET' && url.pathname === '/') {
-        remoteFailure(res, status, cookieValue(req.headers.cookie) === undefined
+        fail(req, res, status, presented(req) === undefined
           ? '浏览器未提供访问凭据，请允许保存网站数据，并在同一手机浏览器里重新扫码。'
           : browserHash !== '' && Date.now() >= browserExpiresAt ? '手机访问权限已过期。'
             : '访问凭据无效或配对已被替换，需要重新扫码。')
@@ -480,7 +507,13 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       return
     }
     // Admitted, so the presented cookie is the credential itself.
-    if (config.browserTtlMs === 0) res.setHeader('set-cookie', browserCookie(cookieValue(req.headers.cookie) ?? ''))
+    const cookies = config.browserTtlMs === 0 ? [browserCookie(presented(req) ?? '')] : []
+    // Each page load lists this computer for the phone's switcher on every port of the host.
+    if (req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html')) {
+      cookies.push(machinesCookie(withMachine(
+        parseMachines(cookieValue(req.headers.cookie, MACHINES_COOKIE)), port, machineName(config))))
+    }
+    if (cookies.length > 0) res.setHeader('set-cookie', cookies)
     responses.add(res)
     res.once('close', () => { responses.delete(res) })
     forward(req, res, dshPort, dshCookie, config.agentBoardRows)
@@ -644,7 +677,7 @@ export function apply(ctx: Context, config: Config): void {
   const bark = config.bark ?? undefined
   const notifications = notificationSettings(join(dirname(pairingFile()), 'notifications.json'))
   if (bark !== undefined) watchSessions(ctx, (notice) => {
-    if (notifications.allows(notice.sessionId, notice.kind)) void pushBark(bark, notice)
+    if (notifications.allows(notice.sessionId, notice.kind)) void pushBark(bark, notice, config.ssh?.publicUrl)
   })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/remote-control/notifications', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: notifications.fetch,

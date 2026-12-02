@@ -1,7 +1,7 @@
 /**
  * Phone notifications through Bark (https://github.com/Finb/Bark) for top-level Sessions that wait
  * for the user (approval, plan review, question) or stop running. Tapping one opens the Session in
- * the iOS app through its `dshremote://session/<id>` link.
+ * the iOS app through its `dshremote://session/<id>?origin=<computer>` link.
  */
 
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -36,8 +36,12 @@ const HEADLINE: Record<NoticeKind, string> = {
   error: '出错停止',
 }
 
-/** The Bark `/push` body for one notice. */
-export function barkPayload(key: string, notice: Notice): Record<string, string> {
+/**
+ * The Bark `/push` body for one notice. `publicUrl` names the computer it came from, so the iOS app
+ * can switch to that computer before opening the Session.
+ */
+export function barkPayload(key: string, notice: Notice, publicUrl?: string): Record<string, string> {
+  const origin = publicUrl !== undefined && URL.canParse(publicUrl) ? new URL(publicUrl).origin : undefined
   const body = [notice.workspace, notice.detail?.slice(0, 200)].filter(Boolean).join(' · ')
   return {
     device_key: key,
@@ -47,17 +51,18 @@ export function barkPayload(key: string, notice: Notice): Record<string, string>
     group: 'DeepSeek',
     // Waiting Sessions may break through Focus; a finished one does not need to.
     level: notice.kind === 'done' || notice.kind === 'error' ? 'active' : 'timeSensitive',
-    url: 'dshremote://session/' + encodeURIComponent(notice.sessionId),
+    url: 'dshremote://session/' + encodeURIComponent(notice.sessionId)
+      + (origin === undefined ? '' : '?origin=' + encodeURIComponent(origin)),
   }
 }
 
 /** Send one notice; a failed push only costs that notification. */
-export async function pushBark(bark: BarkConfig, notice: Notice): Promise<void> {
+export async function pushBark(bark: BarkConfig, notice: Notice, publicUrl?: string): Promise<void> {
   try {
     const response = await fetch(bark.server.replace(/\/+$/u, '') + '/push', {
       method: 'POST',
       headers: { 'content-type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(barkPayload(bark.key, notice)),
+      body: JSON.stringify(barkPayload(bark.key, notice, publicUrl)),
       signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok) throw new Error('HTTP ' + String(response.status) + ' ' + await response.text())

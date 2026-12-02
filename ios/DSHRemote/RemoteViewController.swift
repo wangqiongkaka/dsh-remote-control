@@ -5,6 +5,14 @@ import WebKit
 
 /// UserDefaults key of the paired DSH Web origin; launching with `-origin <url>` overrides it.
 private let originKey = "origin"
+/// UserDefaults key of every computer paired in the app: `[{origin, name}]`, the current one included.
+private let machinesKey = "machines"
+
+/// A paired computer as the switcher names it.
+struct Machine: Equatable {
+  let origin: URL
+  let name: String
+}
 
 private final class RemoteWebView: WKWebView {
   // The page owns its composer; WebKit's form-navigation toolbar only consumes keyboard space.
@@ -28,6 +36,17 @@ private final class Haptics: NSObject, WKScriptMessageHandler {
   }
 }
 
+/// A page script channel answered by a closure, main frame only.
+private final class ScriptChannel: NSObject, WKScriptMessageHandler {
+  private let receive: (WKScriptMessage) -> Void
+
+  init(_ receive: @escaping (WKScriptMessage) -> Void) { self.receive = receive }
+
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    if message.frameInfo.isMainFrame { receive(message) }
+  }
+}
+
 /// DSH Web full screen, signed in with the cookie the pairing link leaves in the default data store.
 final class RemoteViewController: UIViewController {
   private let webView = RemoteWebView(frame: .zero, configuration: {
@@ -37,6 +56,8 @@ final class RemoteViewController: UIViewController {
     configuration.userContentController.add(Haptics(), name: "haptic")
     return configuration
   }())
+  /// Whether the switcher is worth offering where the page cannot load.
+  private var others: [Machine] { machines.filter { origin == nil || !sameOrigin($0.origin, origin!) } }
   private let panel = UIStackView()
   private let startup = StartupView()
   private let notice = UILabel()
@@ -44,7 +65,8 @@ final class RemoteViewController: UIViewController {
   private lazy var failure = ConnectionFailureView(
     retry: UIAction { [weak self] _ in self?.retry() },
     scan: DataScannerViewController.isSupported ? UIAction { [weak self] _ in self?.scan() } : nil,
-    paste: UIAction { [weak self] _ in self?.paste() })
+    paste: UIAction { [weak self] _ in self?.paste() },
+    switchMachine: UIAction { [weak self] action in self?.chooseMachine(from: action.sender as? UIView) })
   private var downloads: [WKDownload: URL] = [:]
   /// The page that failed, so 重试 repeats it (an unused pairing link included) rather than going home.
   private var failed: URL?
@@ -53,6 +75,19 @@ final class RemoteViewController: UIViewController {
   private var origin: URL? {
     get { UserDefaults.standard.string(forKey: originKey).flatMap(URL.init(string:)) }
     set { UserDefaults.standard.set(newValue?.absoluteString, forKey: originKey) }
+  }
+  /// Every paired computer; an app paired before the switcher existed lists its one computer.
+  private var machines: [Machine] {
+    get {
+      let stored = (UserDefaults.standard.array(forKey: machinesKey) as? [[String: String]] ?? []).compactMap { entry in
+        entry["origin"].flatMap(machineOrigin).map { Machine(origin: $0, name: entry["name"] ?? $0.host ?? "") }
+      }
+      if stored.isEmpty, let origin { return [Machine(origin: origin, name: address(origin))] }
+      return stored
+    }
+    set {
+      UserDefaults.standard.set(newValue.map { ["origin": $0.origin.absoluteString, "name": $0.name] }, forKey: machinesKey)
+    }
   }
 
   override func viewDidLoad() {
@@ -65,6 +100,10 @@ final class RemoteViewController: UIViewController {
     webView.underPageBackgroundColor = .clear
     webView.navigationDelegate = self
     webView.uiDelegate = self
+    // The page's computer switcher (MachineSwitcher.tsx) reports the computers it lists and asks to add one.
+    let scripts = webView.configuration.userContentController
+    scripts.add(ScriptChannel { [weak self] in self?.listed($0) }, name: "machines")
+    scripts.add(ScriptChannel { [weak self] _ in self?.addMachine() }, name: "addMachine")
     // The page pads itself with env(safe-area-inset-*) and owns edge swipes for its sidebars.
     webView.scrollView.contentInsetAdjustmentBehavior = .never
     webView.allowsBackForwardNavigationGestures = false
@@ -120,11 +159,62 @@ final class RemoteViewController: UIViewController {
     webView.load(URLRequest(url: origin))
   }
 
-  /// A notification link: open its Session in DSH Web (the plugin's client reads the queue).
+  /// A notification link: open its Session in DSH Web (the plugin's client reads the queue), on the
+  /// computer it came from when that computer is paired here.
   func openLink(_ url: URL) {
     guard let id = sessionLinkId(url) else { return }
     tappedSessions.append(id)
+    if let from = sessionLinkOrigin(url).flatMap(known), origin.map({ !sameOrigin(from, $0) }) ?? true {
+      origin = from
+      failed = nil
+      open()
+      return
+    }
     openTappedSessions()
+  }
+
+  /// The paired computer serving `url`, if any.
+  private func known(_ url: URL) -> URL? {
+    machines.first { sameOrigin($0.origin, url) }?.origin
+  }
+
+  /// `host[:port]`, the name a computer has until its page reports one.
+  private func address(_ origin: URL) -> String {
+    (origin.host ?? "") + (origin.port.map { ":\($0)" } ?? "")
+  }
+
+  /// The page's list replaces this host's entries; computers on other hosts are not the page's to drop.
+  private func listed(_ message: WKScriptMessage) {
+    guard let entries = message.body as? [[String: Any]] else { return }
+    let host = message.frameInfo.securityOrigin.host
+    let reported = entries.compactMap { entry -> Machine? in
+      guard let origin = (entry["origin"] as? String).flatMap(machineOrigin), origin.host == host,
+            let name = entry["name"] as? String, !name.isEmpty, name.count <= 32 else { return nil }
+      return Machine(origin: origin, name: name)
+    }
+    guard !reported.isEmpty else { return }
+    machines = machines.filter { $0.origin.host != host } + reported
+  }
+
+  /// Pair one more computer from the page's switcher.
+  private func addMachine() {
+    if DataScannerViewController.isSupported { scan() } else { paste() }
+  }
+
+  /// Offer the other paired computers where the current one cannot load.
+  private func chooseMachine(from source: UIView?) {
+    let sheet = UIAlertController(title: "切换电脑", message: nil, preferredStyle: .actionSheet)
+    for machine in others {
+      sheet.addAction(UIAlertAction(title: "\(machine.name)（\(address(machine.origin))）", style: .default) { [weak self] _ in
+        self?.origin = machine.origin
+        self?.failed = nil
+        self?.open()
+      })
+    }
+    sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+    sheet.popoverPresentationController?.sourceView = source ?? view
+    if source == nil { sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY, width: 0, height: 0) }
+    present(sheet, animated: true)
   }
 
   private func openTappedSessions() {
@@ -152,6 +242,8 @@ final class RemoteViewController: UIViewController {
       alert("不是配对链接", "请使用电脑远程控制弹窗里的二维码或链接。")
       return
     }
+    // Pairing adds a computer; the ones paired before stay a switch away.
+    if known(origin) == nil { machines.append(Machine(origin: origin, name: address(origin))) }
     self.origin = origin
     webView.isOpaque = false
     panel.isHidden = true
@@ -165,7 +257,7 @@ final class RemoteViewController: UIViewController {
     startup.finish(animated: false)
     if retry {
       panel.isHidden = true
-      failure.show(message ?? "连接失败")
+      failure.show(message ?? "连接失败", canSwitch: !others.isEmpty)
       return
     }
     failure.isHidden = true
@@ -242,6 +334,12 @@ extension RemoteViewController: WKNavigationDelegate {
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     if action.shouldPerformDownload { return decisionHandler(.download) }
+    // The page's switcher moves to another paired computer, which becomes the one the app reopens.
+    if action.targetFrame?.isMainFrame == true, let url = action.request.url, let origin, !sameOrigin(url, origin),
+       let machine = known(url) {
+      self.origin = machine
+      return decisionHandler(.allow)
+    }
     // Without an address bar, leaving DSH would strand the app: other sites open in their own app.
     if action.targetFrame?.isMainFrame == true, let url = action.request.url, let origin,
        !sameOrigin(url, origin), !["about", "blob", "data"].contains(url.scheme ?? "") {

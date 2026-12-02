@@ -38,6 +38,8 @@ export default [
       'client/drawer-style': 'src/client/drawer-style.ts',
       'client/SidebarDismiss': 'src/client/SidebarDismiss.tsx',
       'client/RemoteControlAction': 'src/client/RemoteControlAction.tsx',
+      'client/MachineSwitcher': 'src/client/MachineSwitcher.tsx',
+      machines: 'src/machines.ts',
       'client/ComputerFiles': 'src/client/ComputerFiles.tsx',
       'remote-files': 'src/remote-files.ts',
       notify: 'src/notify.ts',

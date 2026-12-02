@@ -15,9 +15,18 @@ export interface PhoneDocumentOptions {
 export const VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1, '
   + 'interactive-widget=resizes-content, viewport-fit=cover">'
 
-/** A standalone phone page: pairing failures cannot load the authenticated shell's assets. */
-export function remoteErrorDocument(reason: string): string {
-  const message = reason.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const escapeHtml = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+
+/**
+ * A standalone phone page: pairing failures cannot load the authenticated shell's assets. Other
+ * computers the phone opened on this host are plain links, so a refused one is not a dead end.
+ */
+export function remoteErrorDocument(reason: string, others: { name: string; url: string }[] = []): string {
+  const message = escapeHtml(reason)
+  const links = others.length === 0 ? '' : '<nav aria-label="切换电脑"><p>切换到其他电脑：</p><ul>'
+    + others.map(({ name, url }) => '<li><a href="' + escapeHtml(url) + '">' + escapeHtml(name) + '</a></li>').join('')
+    + '</ul></nav>'
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' + VIEWPORT_META
     + '<title>无法打开远程页面</title><style>'
     + ':root{color-scheme:light dark;font:14px/22px system-ui,sans-serif;color:CanvasText;background:Canvas}'
@@ -25,9 +34,11 @@ export function remoteErrorDocument(reason: string): string {
     + 'max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));min-height:100svh;box-sizing:border-box;display:grid;place-items:center}'
     + 'main{box-sizing:border-box;width:min(100%,440px);padding:24px;border:1px solid GrayText;border-radius:16px}'
     + 'h1{font-size:20px;line-height:28px;margin:0 0 16px}p{margin:0;overflow-wrap:anywhere}'
-    + 'p+p{margin-top:12px;color:GrayText}</style></head><body><main>'
+    + 'p+p{margin-top:12px;color:GrayText}nav{margin-top:16px;padding-top:16px;border-top:1px solid GrayText}'
+    + 'ul{margin:8px 0 0;padding:0;list-style:none}li a{display:flex;align-items:center;min-height:44px;color:LinkText;overflow-wrap:anywhere}'
+    + '</style></head><body><main>'
     + '<h1>无法打开远程页面</h1><p role="alert">' + message + '</p>'
-    + '<p>请在电脑上重新打开远程控制弹窗，扫描新二维码。</p></main></body></html>'
+    + '<p>请在电脑上重新打开远程控制弹窗，扫描新二维码。</p>' + links + '</main></body></html>'
 }
 
 const VIEWPORT_TAG = /<meta[^>]*name=["']viewport["'][^>]*>/iu

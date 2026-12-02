@@ -22,7 +22,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.wangqiong.dsh-connection-check</string><key>CFBundleExecutable</key><string>ConnectionCheck</string><key>CFBundlePackageType</key><string>APPL</string><key>UILaunchScreen</key><dict/></dict></plist>
 PLIST
 xcrun simctl install "$device" "$app"
-for mode in dark light large compact landscape; do
+for mode in ${4:-dark light large compact landscape switch switch-compact}; do
   xcrun simctl ui "$device" appearance dark
   xcrun simctl ui "$device" content_size large
   if [ "$mode" = light ]; then xcrun simctl ui "$device" appearance light; fi

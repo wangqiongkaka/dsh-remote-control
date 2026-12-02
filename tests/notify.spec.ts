@@ -95,3 +95,15 @@ it('pushes to Bark with a link that opens the Session in the iOS app', async () 
   await expect(pushBark({ key: 'dev', server: 'https://x' }, { sessionId: 's', kind: 'done', title: 't', workspace: '' })).resolves.toBeUndefined()
   expect(warn).toHaveBeenCalledOnce()
 })
+
+it('names the computer a notice came from so the iOS app can switch to it first', async () => {
+  const notice = { sessionId: 'a b', kind: 'done' as const, title: 't', workspace: '' }
+  expect(barkPayload('dev', notice, 'https://203.0.113.10:8443').url)
+    .toBe('dshremote://session/a%20b?origin=' + encodeURIComponent('https://203.0.113.10:8443'))
+  expect(barkPayload('dev', notice, 'https://203.0.113.10/').url)
+    .toBe('dshremote://session/a%20b?origin=' + encodeURIComponent('https://203.0.113.10'))
+  expect(barkPayload('dev', notice, 'not a url').url).toBe('dshremote://session/a%20b')
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 200 }))
+  await pushBark({ key: 'dev', server: 'https://bark.example.com' }, notice, 'https://203.0.113.10:8443')
+  expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).url).toContain('?origin=https%3A%2F%2F203.0.113.10%3A8443')
+})

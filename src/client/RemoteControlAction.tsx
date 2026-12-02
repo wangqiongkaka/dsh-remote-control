@@ -9,6 +9,7 @@ import {
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
 import { proxiedFrame } from './SidebarToggle.tsx'
+import { MachineSwitcher } from './MachineSwitcher.tsx'
 
 /** Host commands passed through the slot injection face. */
 export interface RemoteControlInjected {
@@ -90,8 +91,8 @@ function formatUntil(at: number): string {
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** Show pairing at the sidebar foot, including when no Session is open. */
-export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.Element | null {
+/** Show pairing at the sidebar foot (the computer switcher on the phone), including when no Session is open. */
+export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.Element {
   const { t, wide } = props
   const remote = proxiedFrame()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -184,7 +185,10 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
     return () => { alive = false }
   }, [url])
 
-  if (remote) return null
+  // The phone page offers the other paired computers where the desktop offers pairing.
+  // The phone foot drops its bottom padding (drawer-style.ts), so centre on the 44px settings row.
+  if (remote) return <><style>{ENTRY_STYLE + '.rc-pair-entry[data-machines][data-wide="true"]{bottom:4px}'}</style>
+    <MachineSwitcher t={t} wide={wide} /></>
   return <>
     <style>{ENTRY_STYLE}</style>
     <button ref={trigger} className="rc-pair-entry" data-wide={wide} type="button" aria-label={t('title')}

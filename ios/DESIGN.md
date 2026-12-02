@@ -10,6 +10,7 @@
 - 图标采用设计原 SVG 和官方 `@iconify-json/ph` 中的 `warning-circle`、`info`、`qr-code`、`link-simple`，以本地矢量资产提供。
 - Phosphor 图标许可见 `Design/ICON-LICENSE.txt`。`Design/connection-error-native.png` 和 `Design/connection-error-native-light.png` 为原生生产视图的模拟器截图，使用完整按钮状态；真实扫描仅在支持该能力的设备显示。
 - HTTP 信息显示真实状态码；网络失败显示系统实际错误；不写死超时时间。重试重复原失败地址，扫码和粘贴沿用现有权限与校验。扫描不可用的设备保持原有隐藏行为。
+- 多台电脑（设计假设，2026-12-02 经用户同意新增）：App 中还有其他已配对电脑时，「重试」下方增加通栏的「切换电脑」次按钮，样式与「扫码配对 / 粘贴链接」相同，图标沿用 `ErrorComputer`，点击后弹出系统操作表选择电脑；只有一台电脑时不显示。`ios/Checks/connection.sh` 的 `switch`、`switch-compact` 两种模式用于检查这一布局。
 
 # iOS 启动动画
 

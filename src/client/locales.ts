@@ -56,6 +56,12 @@ export const zh = {
   pairedAnother: '重新扫码即可连接；扫码成功后会断开之前的手机连接。',
   pairedUntil: '访问有效期',
   pairedForever: '长期有效',
+  'machines.title': '切换电脑',
+  'machines.description': '在已配对的电脑之间切换。在另一台电脑上扫码配对后，它会出现在这里。',
+  'machines.current': '当前',
+  'machines.remove': '从列表移除',
+  'machines.add': '添加电脑',
+  'machines.addHint': '在另一台电脑的 DSH 中点击左侧栏底部的手机图标，用当前浏览器扫描二维码。配对后，这台电脑会出现在列表里。',
 } as const
 
 /** Keys shared by the remote-control dictionaries. */
@@ -115,4 +121,10 @@ export const en: Record<RemoteControlKey, string> = {
   pairedAnother: 'Scan again to connect. A successful scan disconnects the previously paired phone.',
   pairedUntil: 'Access validity',
   pairedForever: 'No expiry',
+  'machines.title': 'Switch computer',
+  'machines.description': 'Switch between paired computers. A computer appears here after you scan its QR code.',
+  'machines.current': 'Current',
+  'machines.remove': 'Remove from list',
+  'machines.add': 'Add computer',
+  'machines.addHint': 'On the other computer, click the phone icon at the bottom of the DSH sidebar and scan the QR code with this browser. The computer then appears in this list.',
 }

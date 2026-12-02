@@ -1,6 +1,6 @@
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, hostname as computerName, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
@@ -10,6 +10,7 @@ import z from '@deepseek-ai/schemastery'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply, Config } from '../dist/index.js'
+import { machinesCookie } from '../dist/machines.js'
 
 let directory: string | undefined
 let backend: Server | undefined
@@ -288,7 +289,11 @@ setInterval(() => {}, 1000)
     cookie: cookie ?? '', accept: 'text/html', 'accept-encoding': 'gzip',
   })
   expect(page.status).toBe(200)
-  expect(page.headers.get('set-cookie')).toBe(browserTtlMs === 0 ? paired.headers.get('set-cookie') : null)
+  // A page load renews an unlimited credential and lists this computer for the phone's switcher.
+  expect(page.headers.get('set-cookie')).toBe([
+    ...browserTtlMs === 0 ? [paired.headers.get('set-cookie')] : [],
+    machinesCookie([[443, computerName().replace(/\.local$/u, '').slice(0, 32) || 'DSH']]),
+  ].join(', '))
   const markup = await page.text()
   // A compressed body must never come back rewritten as if it were text.
   expect(markup).toContain('<main>DSH Web</main>')
@@ -941,3 +946,88 @@ setInterval(() => {}, 1000)
   ])).resolves.toBe('closed')
   expect(terminated).toBe(false)
 }, 30_000)
+
+it('names this computer in the switcher by default and bounds a configured name', () => {
+  expect(z.resolve({}, Config, {})[0].machineName).toBeUndefined()
+  expect(z.resolve({ machineName: 'Mac mini' }, Config, {})[0].machineName).toBe('Mac mini')
+  expect(() => z.resolve({ machineName: '' }, Config, {})).toThrow()
+  expect(z.resolve({ machineName: 'x'.repeat(32) }, Config, {})[0].machineName).toHaveLength(32)
+  expect(() => z.resolve({ machineName: 'x'.repeat(33) }, Config, {})).toThrow()
+})
+
+it.skipIf(process.platform === 'win32')(
+  'keeps computers on one public host apart by port and lists them for the phone', async () => {
+  const route = await sshRoute(sshForward, {
+    browserTtlMs: 0, machineName: 'Mac <mini>',
+    ssh: { destination: 'ubuntu@relay.example', publicUrl: 'https://203.0.113.10:8443', binary: 'ssh', port: 22, remotePort: 18081 },
+  })
+  const response = await begin(route)
+  expect(response.status, await response.clone().text()).toBe(200)
+  const { url } = await response.json() as { url: string }
+  expect(url).toMatch(/^https:\/\/203\.0\.113\.10:8443\/\?pair=/u)
+  const proxy = new URL(await readFile(join(directory!, 'ssh-target'), 'utf8'))
+  const phone = (path: string, more: Record<string, string> = {}): Promise<{ status: number; cookies: string[]; body: string }> =>
+    new Promise((resolve, reject) => {
+      httpRequest({ hostname: proxy.hostname, port: Number(proxy.port), path,
+        headers: { host: '203.0.113.10:8443', ...more } }, (reply) => {
+        const chunks: Buffer[] = []
+        reply.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+        reply.on('end', () => {
+          resolve({ status: reply.statusCode ?? 502, cookies: reply.headers['set-cookie'] ?? [],
+            body: Buffer.concat(chunks).toString('utf8') })
+        })
+      }).on('error', reject).end()
+    })
+  // The fence compares the whole authority: the bare host belongs to the computer on 443.
+  expect((await phone('/', {})).status).toBe(401)
+  expect(await new Promise<number>((resolve, reject) => {
+    httpRequest({ hostname: proxy.hostname, port: Number(proxy.port), path: '/api/echo', headers: { host: '203.0.113.10' } },
+      (reply) => { reply.resume(); resolve(reply.statusCode ?? 502) }).on('error', reject).end()
+  })).toBe(403)
+
+  const paired = await phone('/' + new URL(url).search)
+  expect(paired.status).toBe(303)
+  const credential = paired.cookies[0]!.split(';', 1)[0]!
+  // Cookies ignore ports, so this computer may not take over the name the computer on 443 uses.
+  expect(credential).toMatch(/^dsh-remote-control-8443=/u)
+  const token = credential.slice('dsh-remote-control-8443='.length)
+  // The 443 computer's credential rides along in the same Cookie header and must not shadow this one.
+  const both = 'dsh-remote-control=other-computer; ' + credential
+  expect((await phone('/api/echo', { cookie: both })).status).toBe(303)
+  expect((await phone('/api/echo', { cookie: 'dsh-remote-control=other-computer' })).status).toBe(401)
+  // Another computer's page is same-site here (ports do not count): it may only open this one's home page.
+  for (const site of ['same-site', 'cross-site']) {
+    expect((await phone('/api/echo', { cookie: credential, 'sec-fetch-site': site })).status).toBe(403)
+    expect((await phone('/api/echo', { cookie: credential, 'sec-fetch-site': site, 'sec-fetch-dest': 'image' })).status).toBe(403)
+    expect((await phone('/', { cookie: credential, 'sec-fetch-site': site, accept: 'text/html' })).status).toBe(303)
+  }
+  expect((await phone('/api/echo', { cookie: credential, 'sec-fetch-site': 'same-origin' })).status).toBe(303)
+  expect((await phone('/api/echo', { cookie: 'dsh-remote-control-84430=' + token })).status).toBe(401)
+  // A phone paired before the rename still gets in, and is moved to this computer's own name.
+  const legacy = await phone('/api/echo', { cookie: 'dsh-remote-control=' + token })
+  expect(legacy.status).toBe(303)
+  expect(legacy.cookies[0]).toMatch(new RegExp('^dsh-remote-control-8443=' + token + ';'))
+
+  // A page load records this computer after the ones the phone already knows, under its current name.
+  const listed = 'dsh-remote-machines=' + encodeURIComponent(JSON.stringify([[443, 'MacBook'], [8443, 'old name']]))
+  const page = await phone('/', { cookie: credential + '; ' + listed, accept: 'text/html' })
+  expect(page.status).toBe(303)
+  expect(page.cookies).toEqual([expect.stringMatching(/^dsh-remote-control-8443=/u),
+    machinesCookie([[443, 'MacBook'], [8443, 'Mac <mini>']])])
+  expect(page.cookies[1]).not.toContain('HttpOnly')
+  // Only page loads list the computer; API calls leave the list alone.
+  expect((await phone('/api/echo', { cookie: credential + '; ' + listed })).cookies).toHaveLength(1)
+  const garbled = await phone('/', { cookie: credential + '; dsh-remote-machines=%5B%5B0%2C%22x%22%5D', accept: 'text/html' })
+  expect(garbled.cookies[1]).toBe(machinesCookie([[8443, 'Mac <mini>']]))
+
+  // A refused page links the other computers the phone knows, escaped, and never this one.
+  const hostile = 'dsh-remote-machines=' + encodeURIComponent(JSON.stringify([[443, '<b>MacBook</b>'], [8443, 'Mac <mini>'], [9443, 'Studio']]))
+  const refused = await phone('/', { cookie: hostile, accept: 'text/html' })
+  expect(refused.status).toBe(401)
+  expect(refused.cookies).toEqual([])
+  expect(refused.body).toContain('<a href="https://203.0.113.10/">&lt;b&gt;MacBook&lt;/b&gt;</a>')
+  expect(refused.body).toContain('<a href="https://203.0.113.10:9443/">Studio</a>')
+  expect(refused.body).not.toContain('8443/"')
+  expect(refused.body).not.toContain('<b>')
+  expect((await phone('/', {})).body).not.toContain('切换到其他电脑')
+}, 20_000)
