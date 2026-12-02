@@ -38,7 +38,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --dir tests",
     "check": "npm run build && npm run typecheck && npm run test",
-    "prepack": "pnpm build"
+    "prepack": "tsdown"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "link:../../deepseek-harness/vendor/cordis",
-    "@deepseek-ai/schemastery": "link:../../deepseek-harness/vendor/schemastery",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2",
     "@deepseek-ai/dsh-client-connection": "link:../../deepseek-harness/packages/client/connection",
     "@deepseek-ai/dsh-host-webserver": "link:../../deepseek-harness/packages/host/webserver",
     "@deepseek-ai/dsh-workspace": "link:../../deepseek-harness/packages/workspace/workspace",
