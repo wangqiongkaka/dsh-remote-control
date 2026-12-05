@@ -201,14 +201,16 @@ it('hides the session header utilities on phones while leaving the corner contro
   expect(phone).not.toContain('[data-conversation-header-corner]{display:none')
 })
 
-it('keeps Harness settings readable and aligns switches with their descriptions on phones', () => {
+it('keeps Harness settings readable on phones and leaves their layout to the Harness plugin', () => {
   const phone = phoneDocument('<head></head>').split('<style data-dsh-remote-control-drawer>')[0]
   const settings = '[data-shortcut-modal="settings"]'
   expect(phone).toContain(`${settings} .hp-set-title{font-size:16px;line-height:24px;`)
   expect(phone).toContain(`${settings} .hp-set-hint{font-size:14px;line-height:21px}`)
-  expect(phone).toContain(`${settings} .hp-set-row:has(.hp-switch){flex-direction:row;align-items:center;`)
-  expect(phone).toContain(`${settings} .hp-set-control .hp-delegate-harness{max-width:100%;overflow-x:auto;`)
-  expect(phone).toContain(`${settings} .hp-set-control input.hp-set-number{width:88px !important;text-align:center !important}`)
+  // A row-direction override on every row holding a switch turned the full-width Harness lists sideways
+  // and pushed the sheet wider than the phone; unit boxes and wrapping choices are the plugin's own layout.
+  expect(phone).not.toContain('.hp-set-row:has(.hp-switch)')
+  expect(phone).not.toContain('.hp-set-number')
+  expect(phone).not.toContain(`${settings} .hp-set-control .hp-delegate-harness`)
 })
 
 it('keeps the phone session actions beside the right sidebar control', () => {

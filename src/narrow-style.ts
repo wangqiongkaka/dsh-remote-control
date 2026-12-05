@@ -496,8 +496,8 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   // applied to reveal the focused field, which the shell follows to stay inside the visible band.
   + '[data-dsh-remote-keyboard] [class*="hp-menu"],[data-dsh-remote-keyboard] [class*="hp-panel"],'
   + '[data-dsh-remote-keyboard] [class*="_portal"]{max-height:calc(var(--dsh-remote-keyboard-height,100dvh) - 140px) !important}'
-  // Harness settings keep the shell's type scale on phones; toggles belong beside their copy,
-  // while the multi-Harness selector can scroll rather than forcing the whole sheet wider.
+  // Harness settings keep the shell's type scale on phones. Layout (switch rows, unit boxes, wrapping
+  // Harness choices) comes from dsh-harness-provider itself; overriding it here breaks its full-width lists.
   + '[data-shortcut-modal="settings"] .hp-set{gap:10px}'
   + '[data-shortcut-modal="settings"] .hp-set-page{font-size:20px;line-height:28px}'
   + '[data-shortcut-modal="settings"] .hp-set-intro{font-size:14px;line-height:21px}'
@@ -506,10 +506,6 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + '[data-shortcut-modal="settings"] .hp-set-row{gap:12px;padding:16px 0}'
   + '[data-shortcut-modal="settings"] .hp-set-title{font-size:16px;line-height:24px;font-weight:500;flex-wrap:wrap}'
   + '[data-shortcut-modal="settings"] .hp-set-hint{font-size:14px;line-height:21px}'
-  + '[data-shortcut-modal="settings"] .hp-set-row:has(.hp-switch){flex-direction:row;align-items:center;gap:16px}'
-  + '[data-shortcut-modal="settings"] .hp-set-control input.hp-set-number{width:88px !important;text-align:center !important}'
-  + '[data-shortcut-modal="settings"] .hp-set-control .hp-delegate-harness{max-width:100%;overflow-x:auto;scrollbar-width:none}'
-  + '[data-shortcut-modal="settings"] .hp-set-control .hp-delegate-harness button{flex:none}'
   + '}'
   + '@media (max-width: 1023px){' + PHONE_SAFE_AREA_STYLE + '}</style>'
   // The shell keeps a 56px icon rail whenever it is not a desktop window (AppFrame's collapsedWidth),
