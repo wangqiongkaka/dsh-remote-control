@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { applyDrawerSelection } from '../dist/client/drawer-style.js'
+import { phoneDocument } from '../dist/phone-document.js'
+
+let dispose: (() => void) | undefined
+afterEach(() => { dispose?.(); dispose = undefined; document.head.replaceChildren(); document.body.replaceChildren() })
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+// The host's New Session stack (ConversationContent, EmptyHero, AgentPresetSeat, WorktreeToggle).
+function mount({ options = true } = {}) {
+  const frame = document.createElement('main')
+  frame.className = 'AppFrame_frame_x'
+  frame.innerHTML = '<aside class="Layout_sidebarCol_x"></aside>'
+    + '<div data-phase="hero"><div data-conversation-content=""><div class="ConversationRoot_composerStack_x ConversationRoot_composerHero_x">'
+    + '<div class="HeroShell_root_x">探索未至之境</div>'
+    + '<div class="ConversationRoot_heroWorkspaceRow_x">'
+    + '<button type="button" class="EmptyHero_workspace_x" aria-haspopup="menu" aria-expanded="false"><svg class="EmptyHero_folder_x"></svg>'
+    + '<span class="EmptyHero_workspaceLabel_x">dsh-remote-control</span><svg class="EmptyHero_chevron_x"></svg></button>'
+    // The host renders the preset seat inside its slot's display:contents anchor.
+    + '<div data-slot="conversation.hero.agentPreset" style="display:contents">'
+    + '<span class="Menu_root_x AgentPresetSeat_menuAnchor_x"><button type="button" class="AgentPresetSeat_seat_x" aria-haspopup="menu" aria-expanded="false">'
+    + '<svg class="AgentPresetSeat_seatIcon_x"></svg><span class="AgentPresetSeat_seatLabel_x">标准模式</span><svg class="AgentPresetSeat_chevron_x"></svg></button></span></div>'
+    + (options ? '<div class="ConversationRoot_heroOptions_x"><span class="WorktreeToggle_root_x" data-forge-worktree="">'
+      + '<button type="button" class="WorktreeToggle_current_x" data-forge-current-branch=""><svg></svg><span class="WorktreeToggle_baseLabel_x">main</span></button>'
+      + '<label class="WorktreeToggle_toggle_x"><input type="checkbox" class="WorktreeToggle_checkbox_x">新建工作树</label>'
+      + '</span></div>' : '')
+    + '</div>'
+    + '<div class="InputBar_root_x InputBar_hero_x"><div data-composer-card="">输入框</div></div>'
+    + '</div></div></div>'
+  document.body.append(frame)
+  const row = frame.querySelector<HTMLElement>('[class*="_heroWorkspaceRow"]')!
+  return { frame, row, capsule: () => frame.querySelector<HTMLButtonElement>('[data-remote-control-hero-summary]') }
+}
+
+it('summarizes the row in one capsule before it, and follows the host labels', async () => {
+  const { row, capsule } = mount()
+  dispose = applyDrawerSelection()
+  expect(capsule()?.nextElementSibling).toBe(row)
+  expect(capsule()?.querySelector('[data-part="name"]')?.textContent).toBe('dsh-remote-control')
+  expect(capsule()?.querySelector('[data-part="rest"]')?.textContent).toBe('· main · 标准模式')
+  expect(capsule()?.getAttribute('aria-expanded')).toBe('false')
+
+  row.querySelector('[class*="_seatLabel"]')!.textContent = '深度模式'
+  await tick()
+  expect(capsule()?.querySelector('[data-part="rest"]')?.textContent).toBe('· main · 深度模式')
+
+  const worktree = row.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  worktree.checked = true
+  worktree.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(capsule()?.querySelector('[data-part="rest"]')?.textContent).toBe('· main · 深度模式 · 新建工作树')
+  expect(capsule()?.getAttribute('aria-label')).toBe('新会话设置：dsh-remote-control · main · 深度模式 · 新建工作树')
+})
+
+it('leaves out entries the host does not render', () => {
+  const { capsule } = mount({ options: false })
+  dispose = applyDrawerSelection()
+  expect(capsule()?.querySelector('[data-part="rest"]')?.textContent).toBe('· 标准模式')
+})
+
+it('opens the sheet from the capsule and closes it on a tap beside it without passing the tap on', () => {
+  const { frame, row, capsule } = mount()
+  dispose = applyDrawerSelection()
+  capsule()!.click()
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(true)
+  expect(capsule()!.getAttribute('aria-expanded')).toBe('true')
+
+  // Taps inside the sheet, or inside a portaled host menu, keep it open.
+  row.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  const menu = document.createElement('div')
+  menu.setAttribute('role', 'menu')
+  document.body.append(menu)
+  menu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(true)
+
+  const beside = frame.querySelector<HTMLElement>('[class*="HeroShell"]')!
+  const reached = vi.fn()
+  beside.addEventListener('click', reached)
+  beside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  beside.click()
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(false)
+  expect(capsule()!.getAttribute('aria-expanded')).toBe('false')
+  expect(reached).not.toHaveBeenCalled()
+  beside.click()
+  expect(reached).toHaveBeenCalledTimes(1)
+})
+
+it('lets an open host menu close first, and opens the sheet for a picker the host opens elsewhere', async () => {
+  const { frame, row } = mount()
+  dispose = applyDrawerSelection()
+  const chip = row.querySelector('button')!
+  chip.setAttribute('aria-expanded', 'true')
+  await tick()
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(true)
+
+  frame.querySelector('[class*="HeroShell"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(true)
+  chip.setAttribute('aria-expanded', 'false')
+  await tick()
+  frame.querySelector('[class*="HeroShell"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(row.hasAttribute('data-remote-control-hero-open')).toBe(false)
+})
+
+it('removes the capsule with the row, and restores the row when disposed', async () => {
+  const first = mount()
+  dispose = applyDrawerSelection()
+  first.row.remove()
+  await tick()
+  expect(first.capsule()).toBeNull()
+
+  first.frame.remove()
+  const second = mount()
+  await tick()
+  expect(second.capsule()).not.toBeNull()
+  dispose()
+  dispose = undefined
+  expect(second.capsule()).toBeNull()
+  expect(second.row.hasAttribute('data-remote-control-hero-row')).toBe(false)
+  expect(second.row.hasAttribute('role')).toBe(false)
+})
+
+it('hides only a row the script took over, and lays the open row out as the sheet', () => {
+  const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
+  for (const node of doc.querySelectorAll('style')) {
+    const style = document.createElement('style')
+    style.textContent = node.textContent
+    document.head.append(style)
+  }
+  // jsdom does not apply media queries; activate only the built phone rules.
+  const phone = document.createElement('style')
+  phone.textContent = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)')
+    .flatMap(rule => Array.from(rule.cssRules).map(child => child.cssText)).join('')
+  document.head.append(phone)
+  const { row, capsule } = mount()
+  // Proxy styles alone (no script): the one-line row stays.
+  expect(getComputedStyle(row).display).not.toBe('none')
+  dispose = applyDrawerSelection()
+  expect(getComputedStyle(row).display).toBe('none')
+  row.setAttribute('data-remote-control-hero-open', '')
+  const sheet = getComputedStyle(row)
+  expect(sheet.display).toBe('flex')
+  expect(sheet.flexDirection).toBe('column')
+  expect(sheet.position).toBe('absolute')
+  expect(sheet.left).toBe('var(--dsh-composer-side-clearance)')
+  expect(getComputedStyle(row.querySelector('[class*="_heroOptions"]')!).display).toBe('contents')
+  expect(getComputedStyle(row.querySelector('input[type="checkbox"]')!).width).toBe('44px')
+  expect(getComputedStyle(capsule()!).height).toBe('48px')
+  // Every entry, the preset in its slot anchor included, is one labelled sheet row.
+  const item = (selector: string) => getComputedStyle(row.querySelector(selector)!)
+  for (const selector of ['[class*="_workspace"]', '[class*="_seat"]', '[data-forge-current-branch]']) {
+    expect(item(selector).display).toBe('flex')
+    expect(item(selector).minHeight).toBe('50px')
+  }
+  expect(item('[class*="_seatIcon"]').display).toBe('none')
+  // The scrim is a fixed layer, since a spread shadow is clipped by the scroll body and leaves the
+  // safe-area inset undimmed; it lets taps through to the script that closes the sheet.
+  expect(sheet.boxShadow).not.toContain('100vmax')
+  const scrim = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
+    .find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText.endsWith('[data-remote-control-hero-summary][aria-expanded="true"]::before'))
+  expect(scrim?.style.position).toBe('fixed')
+  expect(scrim?.style.pointerEvents).toBe('none')
+})
+

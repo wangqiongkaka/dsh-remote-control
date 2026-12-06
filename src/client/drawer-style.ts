@@ -27,6 +27,7 @@
 import { PHONE_HEADER_HEIGHT, PHONE_NATIVE_DRAWER_STYLE, PHONE_DRAWER_BOTTOM_STYLE, PHONE_HERO_COMPOSER_STYLE, PHONE_PLUGIN_STYLE, PHONE_SAFE_AREA_STYLE, PHONE_SIDEBAR_TOOLTIP_STYLE, PHONE_SETTINGS_STYLE, PHONE_SUPERAGENT_STYLE, PHONE_TASK_PAGE_STYLE } from '../narrow-style.ts'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneViewport } from '../phone-document.ts'
 import { followSettingsSheet } from './settings-sheet.ts'
+import { followHeroSummary } from './hero-summary.ts'
 
 /** Attribute on the injected sheet; the proxy's layers use their own attribute names. */
 export const DRAWER_STYLE_ATTRIBUTE = 'data-dsh-remote-control-drawer-selection'
@@ -259,6 +260,7 @@ export function applyDrawerSelection(): () => void {
   style.textContent = DRAWER_SELECTION_STYLE
   document.head.append(style)
   const disposeSettings = followSettingsSheet()
+  const disposeHeroSummary = followHeroSummary()
   const selector = `${TASK_MODE} .hp-menu`
   const viewport = window.visualViewport
   let frame = 0
@@ -301,6 +303,7 @@ export function applyDrawerSelection(): () => void {
   position()
   return () => {
     disposeSettings()
+    disposeHeroSummary()
     if (viewportMeta && originalViewport != null && viewportMeta.content === fittedViewport) viewportMeta.content = originalViewport
     observer.disconnect()
     cancelAnimationFrame(frame)
