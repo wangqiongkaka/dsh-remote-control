@@ -610,7 +610,10 @@ export function apply(ctx: Context, config: Config): void {
     if (ssh === undefined) throw new Error('SSH tunnel is not configured')
     const baseUrl = sshPublicUrl(ssh)
     const dshCookie = await localCookie(ctx)
-    const pairing = browserProxy(baseUrl, ctx.webServer.port, dshCookie, config)
+    const { port } = ctx.webServer
+    // `port` is undefined until the listener binds; the tunnel cannot forward to an unbound server.
+    if (port === undefined) throw new Error('DSH Web server has not bound a port')
+    const pairing = browserProxy(baseUrl, port, dshCookie, config)
     const proxyPort = await listen(pairing.server)
     const child = spawn(ssh.binary, sshArguments(ssh, proxyPort), {
       env: cliEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true,
