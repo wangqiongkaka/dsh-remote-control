@@ -7,16 +7,18 @@ import { barkPayload, pushBark, watchSessions, type Notice } from '../dist/notif
 afterEach(() => { vi.restoreAllMocks() })
 
 /** A host stand-in that records listeners so the test can fire the host's events. */
-function host() {
+function host(services: Record<string, unknown> = {}) {
   const listeners = new Map<string, { listener: (...args: any[]) => unknown; options?: { prepend: boolean } }>()
   const ctx = {
     on: (name: string, listener: (...args: any[]) => unknown, options?: { prepend: boolean }) => {
       listeners.set(name, { listener, ...(options === undefined ? {} : { options }) })
       return () => {}
     },
-    get: (name: string) => name === 'sessionProjections'
-      ? { snapshot: (session: { id: string }) => ({ values: { title: session.id === 's1' ? '修复登录' : null } }) }
-      : undefined,
+    get: (name: string) => name in services
+      ? services[name]
+      : name === 'sessionProjections'
+        ? { snapshot: (session: { id: string }) => ({ values: { title: session.id === 's1' ? '修复登录' : null } }) }
+        : undefined,
   }
   const notices: Notice[] = []
   watchSessions(ctx as unknown as Context, (notice) => { notices.push(notice) })
@@ -106,4 +108,82 @@ it('names the computer a notice came from so the iOS app can switch to it first'
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 200 }))
   await pushBark({ key: 'dev', server: 'https://bark.example.com' }, notice, 'https://203.0.113.10:8443')
   expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).url).toContain('?origin=https%3A%2F%2F203.0.113.10%3A8443')
+})
+
+it('suppresses done notices while background jobs, local/external subagents, or external Harness work are running', async () => {
+  const jobs: Array<{ owner?: string; status: string }> = []
+  const liveAgents: Array<{ id: string; status: string; session: { id: string; header: Record<string, unknown> } }> = []
+  const roots = new Map<string, { id: string }>()
+  let harnessActive = false
+  const { notices, fire } = host({
+    jobs: { list: () => jobs },
+    agents: { list: () => liveAgents, get: (id: string) => liveAgents.find(a => a.id === id) },
+    subagents: { rootOf: (agent: { id: string }) => { const root = roots.get(agent.id); if (!root) throw new Error('unmanaged'); return root } },
+    harness: { hasActiveWork: (id: string) => id === 's1' && harnessActive },
+  })
+  const finish = (reason: unknown = { kind: 'completed' }) => {
+    fire('agent/status', { agent: { id: 's1', session: top }, status: 'running' })
+    fire('session/event', top, { type: 'turn/end', data: { turn: 1, reason } })
+    fire('agent/status', { agent: { id: 's1', session: top }, status: 'idle' })
+  }
+
+  // 1. Running / stopping background jobs owned by this session suppress done; foreign or settled jobs do not.
+  jobs.push({ owner: 's1', status: 'running' })
+  finish()
+  jobs.splice(0, jobs.length, { owner: 's1', status: 'stopping' })
+  finish()
+  expect(notices).toEqual([])
+  // Errors and approvals still go through while a background job runs.
+  finish({ kind: 'error', error: { message: 'boom' } })
+  fire('session/event', top, { type: 'approval/asked', data: { id: 'a1', toolName: 'bash' } })
+  expect(notices.map(n => n.kind)).toEqual(['error', 'approval'])
+  notices.length = 0
+  jobs.splice(0, jobs.length, { owner: 's1', status: 'completed' }, { owner: 'other', status: 'running' })
+  finish()
+  expect(notices.map(n => n.kind)).toEqual(['done'])
+  notices.length = 0
+
+  // 2. Running local subagent (direct or nested grandchild) suppresses done; idle subagent, sidechat, or ordinary fork do not.
+  const childAgent = { id: 'sub-1', status: 'idle', session: { id: 'sub-1', header: { origin: 'subagent', parentSession: 's1' } } }
+  const grandChild = { id: 'sub-2', status: 'running', session: { id: 'sub-2', header: { origin: 'subagent', parentSession: 'sub-1' } } }
+  liveAgents.push(childAgent, grandChild)
+  finish()
+  expect(notices).toEqual([])
+  grandChild.status = 'idle'
+  // Sidechat and historical fork with parentSession (without origin: 'subagent') must not suppress done.
+  liveAgents.push(
+    { id: 'side-1', status: 'running', session: { id: 'side-1', header: { origin: 'side', parentSession: 's1' } } },
+    { id: 'fork-1', status: 'running', session: { id: 'fork-1', header: { parentSession: 's1' } } },
+  )
+  finish()
+  expect(notices.map(n => n.kind)).toEqual(['done'])
+  notices.length = 0
+  // Managed tree rootOf catches a running descendant even when its intermediate parent is not in agents.
+  const detachedChild = { id: 'sub-3', status: 'running', session: { id: 'sub-3', header: { origin: 'subagent', parentSession: 'unloaded' } } }
+  liveAgents.push(detachedChild)
+  roots.set('sub-3', { id: 's1' })
+  finish()
+  expect(notices).toEqual([])
+  detachedChild.status = 'idle'
+  liveAgents.length = 0
+  roots.clear()
+
+  // 3. External subagent (direct or nested under a child) tracked via subagent/start & subagent/end.
+  fire('subagent/start', { runId: 'r-local', id: 'c-local', parentSessionId: 's1', local: true })
+  fire('subagent/start', { runId: 'r-ext', id: 'c-ext', parentSessionId: 'c-local', local: false })
+  finish()
+  expect(notices).toEqual([])
+  fire('subagent/end', { runId: 'r-ext', id: 'c-ext', parentSessionId: 'c-local', local: false })
+  fire('subagent/end', { runId: 'r-local', id: 'c-local', parentSessionId: 's1', local: true })
+  finish()
+  expect(notices.map(n => n.kind)).toEqual(['done'])
+  notices.length = 0
+
+  // 4. External Harness internal background tasks / subagents via ctx.harness.hasActiveWork.
+  harnessActive = true
+  finish()
+  expect(notices).toEqual([])
+  harnessActive = false
+  finish()
+  expect(notices.map(n => n.kind)).toEqual(['done'])
 })

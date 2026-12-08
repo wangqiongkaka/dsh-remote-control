@@ -74,7 +74,20 @@ export async function pushBark(bark: BarkConfig, notice: Notice, publicUrl?: str
 /** The Session facts read here (a structural subset of the host's Session). */
 interface SessionFacts {
   id: string
-  header: { cwd?: string; parentSession?: unknown; origin?: string }
+  header: { cwd?: string; parentSession?: string; origin?: string }
+}
+
+interface AgentFacts {
+  id?: string
+  status?: string
+  session?: SessionFacts
+}
+
+interface SubagentRunFacts {
+  runId?: string
+  parentSessionId?: string
+  id?: string
+  local?: boolean
 }
 
 type Listen = (name: string, listener: (...args: any[]) => unknown, options?: { prepend: boolean }) => () => void
@@ -99,6 +112,66 @@ export function watchSessions(ctx: Context, notify: (notice: Notice) => void): v
     })
   }
   const ends = new Map<string, { kind: string; error?: { message?: string } }>()
+  // External subagent runs are not in ctx.agents; track live runs back to their top-level Session.
+  const externalRuns = new Map<string, string>()
+  const parentByChild = new Map<string, string>()
+  const rootSessionOf = (sessionId: string): string => {
+    const agents = ctx.get('agents') as { get?: (id: string) => AgentFacts | undefined } | undefined
+    let current = sessionId
+    const visited = new Set<string>([current])
+    while (true) {
+      const header = agents?.get?.(current)?.session?.header
+      const next = header?.origin === 'subagent' && typeof header.parentSession === 'string'
+        ? header.parentSession
+        : parentByChild.get(current)
+      if (next === undefined || visited.has(next)) return current
+      visited.add(next)
+      current = next
+    }
+  }
+  const hasActiveWork = (sessionId: string): boolean => {
+    try {
+      const jobs = ctx.get('jobs') as { list?: (caller?: string) => ReadonlyArray<{ owner?: string; status?: string }> } | undefined
+      if (jobs?.list?.(sessionId).some(job => job.owner === sessionId && (job.status === 'running' || job.status === 'stopping'))) {
+        return true
+      }
+    } catch { /* jobs service unavailable */ }
+    try {
+      const agents = ctx.get('agents') as { list?: () => ReadonlyArray<AgentFacts>; get?: (id: string) => AgentFacts | undefined } | undefined
+      const subagents = ctx.get('subagents') as { rootOf?: (agent: AgentFacts) => AgentFacts } | undefined
+      for (const other of agents?.list?.() ?? []) {
+        const otherId = other.id ?? other.session?.id
+        if (other.status !== 'running' || otherId === undefined || otherId === sessionId) continue
+        try { if (subagents?.rootOf?.(other)?.id === sessionId) return true } catch { /* unmanaged agent */ }
+        let header = other.session?.header
+        const visited = new Set<string>([otherId])
+        while (header?.origin === 'subagent' && typeof header.parentSession === 'string' && !visited.has(header.parentSession)) {
+          if (header.parentSession === sessionId) return true
+          visited.add(header.parentSession)
+          header = agents?.get?.(header.parentSession)?.session?.header
+        }
+      }
+    } catch { /* agent registry unavailable */ }
+    for (const rootId of externalRuns.values()) if (rootId === sessionId) return true
+    try {
+      const harness = ctx.get('harness') as { hasActiveWork?: (sessionId: string) => boolean } | undefined
+      if (harness?.hasActiveWork?.(sessionId)) return true
+    } catch { /* harness service unavailable */ }
+    return false
+  }
+  on('subagent/start', (info: SubagentRunFacts) => {
+    if (!info?.id || !info.parentSessionId) return
+    parentByChild.set(info.id, info.parentSessionId)
+    if (info.local === false && info.runId) externalRuns.set(info.runId, rootSessionOf(info.parentSessionId))
+  })
+  on('subagent/end', (info: SubagentRunFacts) => {
+    if (info?.runId) externalRuns.delete(info.runId)
+    if (info?.id) parentByChild.delete(info.id)
+  })
+  on('agent/disposed', ({ agent }: { agent?: AgentFacts }) => {
+    const id = agent?.id ?? agent?.session?.id
+    if (id !== undefined) ends.delete(id)
+  })
   on('session/event', (session: SessionFacts, event: { type: string; data?: any }) => {
     if (!top(session)) return
     if (event.type === 'approval/asked') report(session, 'approval', event.data?.toolName)
@@ -119,7 +192,7 @@ export function watchSessions(ctx: Context, notify: (notice: Notice) => void): v
     }
     return next()
   }, { prepend: true })
-  on('agent/status', ({ agent, status }: { agent: { session?: SessionFacts }; status: string }) => {
+  on('agent/status', ({ agent, status }: { agent: AgentFacts; status: string }) => {
     const session = agent.session
     if (status !== 'idle' || !top(session)) return
     const end = ends.get(session.id)
@@ -127,7 +200,7 @@ export function watchSessions(ctx: Context, notify: (notice: Notice) => void): v
     // Cancelled by the user, or closed after a crash or fork: nothing finished to report.
     if (end === undefined || end.kind === 'aborted' || end.kind === 'interrupted' || end.kind === 'forked') return
     if (end.kind === 'error') report(session, 'error', end.error?.message)
-    else report(session, 'done')
+    else if (!hasActiveWork(session.id)) report(session, 'done')
   })
 }
 
