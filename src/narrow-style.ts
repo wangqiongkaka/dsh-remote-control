@@ -236,26 +236,42 @@ export const PHONE_PLUGIN_STYLE = `html ${PLUGINS}{--plugin-page-inset:12px !imp
   + `${PLUGIN_REGISTRY} [class*="_registryCustomField"]{min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}`
 
 const TASK_PAGE = '[data-testid="task-manager-page"]'
+const RECOMMENDATIONS = `${TASK_PAGE} [data-testid="schedule-recommendations"]`
 
 /** Compact only the automation catalog; its editor and run details keep their own layout. */
 export const PHONE_TASK_PAGE_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_mainPanel"][data-global-panel]:has(${TASK_PAGE}){padding-top:0 !important}`
   + `${TASK_PAGE} [class*="_pageScroll"]{scroll-padding-top:${PHONE_HEADER_HEIGHT};scrollbar-gutter:auto;overscroll-behavior-y:contain}`
-  + `${TASK_PAGE} [class*="_pageContent"]{padding:0 16px 24px}`
-  + `${TASK_PAGE} [class*="_pageHeading"]{position:sticky;top:0;z-index:3;box-sizing:border-box;height:${PHONE_HEADER_HEIGHT};padding:11px 0 !important;margin-bottom:12px;gap:8px;align-items:center;flex-wrap:nowrap;background:var(--dsw-alias-bg-base);box-shadow:16px 0 0 var(--dsw-alias-bg-base),-16px 0 0 var(--dsw-alias-bg-base)}`
-  + `${TASK_PAGE} [class*="_pageHeading"] h1{font-size:17px;line-height:24px}`
+  + `${TASK_PAGE} [class*="_pageContent"]{padding:0 16px 72px}`
+  + `${TASK_PAGE} [class*="_pageContent"] [class*="_pageHeading"]{position:sticky;top:0;z-index:3;box-sizing:border-box;height:${PHONE_HEADER_HEIGHT};min-height:min-content;padding:11px 0 !important;margin-bottom:4px;gap:8px;align-items:center;flex-wrap:nowrap;overflow-x:visible;background:var(--dsw-alias-bg-base);box-shadow:16px 0 0 var(--dsw-alias-bg-base),-16px 0 0 var(--dsw-alias-bg-base)}`
+  + `${TASK_PAGE} [class*="_pageHeading"] h1{flex:0 1 auto;white-space:normal;overflow-wrap:anywhere;font-size:17px;line-height:24px}`
   + `${TASK_PAGE} [class*="_creationActions"]{gap:8px}`
   + `${TASK_PAGE} [class*="_emptyAction"]{min-width:44px;min-height:44px}`
   + `${TASK_PAGE} [class*="_creationActions"] button{position:relative;box-sizing:border-box;min-width:36px;height:36px;min-height:36px;padding:0 10px;gap:6px;font-size:13px;line-height:20px}`
   + `${TASK_PAGE} [class*="_creationActions"] button[aria-haspopup="menu"]{width:36px;padding:0}`
   + `${TASK_PAGE} [class*="_creationActions"] [class*="_createGroup"]{overflow:visible}`
   + `${TASK_PAGE} [class*="_creationActions"] svg{width:16px;height:16px;flex:none}`
-  + `${TASK_PAGE} [class*="_creationActions"] button::after{content:"";position:absolute;inset:-4px}`
+  + `${TASK_PAGE} [class*="_creationActions"] button::after{content:"";position:absolute;inset:-4px 0}`
+  + `${TASK_PAGE} [class*="_creationActions"] button[aria-haspopup="menu"]::after{right:-8px}`
   + `${TASK_PAGE} [class*="_filters"]{margin-bottom:12px}`
   + `${TASK_PAGE} [class*="_filterTabs"]{max-width:100%;flex-wrap:nowrap;gap:4px;overflow-x:auto;overscroll-behavior-x:contain}`
   + `${TASK_PAGE} button[class*="_filterTab"]{height:44px;padding-inline:12px;border-radius:22px}`
-  + `${TASK_PAGE} [class*="_searchField"]{box-sizing:border-box;height:44px;margin-bottom:12px}`
+  + `${TASK_PAGE} [class*="_searchTools"]{--task-search-height:44px;margin-bottom:12px}`
+  + `${TASK_PAGE} [class*="_searchField"]{box-sizing:border-box;height:44px;margin-bottom:0}`
   + `${TASK_PAGE} [class*="_searchClear"]{width:44px;height:44px}`
   + `${TASK_PAGE} [class*="_list"] > [class*="_empty"]{padding:24px 0}`
+  + `${TASK_PAGE} [class*="_list"] > [class*="_empty"] h2{margin:0;white-space:normal;overflow-wrap:anywhere;text-align:center}`
+  + `${TASK_PAGE} [class*="_listWithRecommendations"] > [class*="_empty"]{padding:12px 0 16px}`
+  + `${TASK_PAGE} [class*="_listWithRecommendations"] [class*="_emptyIllustration"]{width:64px;margin-bottom:6px}`
+  + `${TASK_PAGE} [class*="_listWithRecommendations"] [class*="_emptyAction"]{margin-top:12px}`
+  + `${RECOMMENDATIONS} h2{padding:0 4px;font-size:15px;line-height:22px;color:var(--dsw-alias-label-primary)}`
+  + `${RECOMMENDATIONS} button{box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;padding:12px 4px;gap:12px}`
+  + `${RECOMMENDATIONS} button:active{background:var(--dsw-alias-interactive-bg-active)}`
+  // Fit the time beside the title when possible, then give the description a full line.
+  + `${RECOMMENDATIONS} [class*="_recommendationContent"]{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}`
+  + `${RECOMMENDATIONS} [class*="_recommendationDetails"]{display:contents}`
+  + `${RECOMMENDATIONS} [class*="_recommendationTitle"]{font-size:15px}`
+  + `${RECOMMENDATIONS} [class*="_recommendationWhen"]{margin:0;gap:4px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}`
+  + `${RECOMMENDATIONS} [class*="_recommendationDescription"]{order:1;flex-basis:100%;margin:0;font-size:14px;line-height:21px}`
 
 // dsh-superagent appends its sheet after the proxy's at runtime: the `html` prefix out-specifies
 // its single-class rules whichever order they land in.

@@ -685,6 +685,8 @@ it('keeps automation headings, actions and summaries on one line with long text 
   const page = document.createElement('section')
   page.dataset.testid = 'task-manager-page'
   page.innerHTML = '<div class="schedule_pageHeading"><h1>自动化任务</h1><button>新建任务</button></div>'
+    + '<style>.schedule_recommendation{white-space:normal}</style>'
+    + '<section data-testid="schedule-recommendations"><button class="schedule_recommendation">每日简报</button></section>'
     + '<div class="schedule_empty"><h2>还没有自动化任务，在会话中创建的任务会显示在这里</h2></div>'
     + '<span class="schedule_rowSummary"><span class="schedule_metadata">每周一到周五，每天上午十点</span></span>'
     + '<h2 class="schedule_readonlyName">每天汇总项目更新与待办事项</h2>'
@@ -692,9 +694,10 @@ it('keeps automation headings, actions and summaries on one line with long text 
   document.body.append(page)
   const dispose = applyDrawerSelection()
   try {
-    for (const element of page.querySelectorAll('h1,h2,button,.schedule_rowSummary,.schedule_metadata,.schedule_nextRun p')) {
+    for (const element of page.querySelectorAll('h1,h2,.schedule_pageHeading button,.schedule_rowSummary,.schedule_metadata,.schedule_nextRun p')) {
       expect(getComputedStyle(element).whiteSpace).toBe('nowrap')
     }
+    expect(getComputedStyle(page.querySelector('.schedule_recommendation')!).whiteSpace).toBe('normal')
     expect(getComputedStyle(page.querySelector('.schedule_pageHeading')!).overflowX).toBe('auto')
     expect(getComputedStyle(page.querySelector('.schedule_rowSummary')!).overflowX).toBe('auto')
     expect(getComputedStyle(page.querySelector('.schedule_empty')!).overflowX).toBe('auto')

@@ -158,7 +158,7 @@ const DRAWER_SELECTION_STYLE = '.hp-menu,.hp-panel{background:var(--dsw-alias-bg
   + `${DRAWER_SCROLL_ROOT} [data-hp-agents][${AGENTS_COLLAPSED_ATTRIBUTE}] .hp-agents-list{height:0;max-height:0;margin-top:-6px;opacity:0;overflow:hidden;pointer-events:none;visibility:hidden}`
   + `${DRAWER_SCROLL_ROOT} [data-hp-agents][${AGENTS_COLLAPSED_ATTRIBUTE}] .hp-agents-tile[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l2)}`
   + `${TASKS}{white-space:nowrap}`
-  + `${TASKS} :is(h1,h2,h3,button,[class*="_rowSummary"],[class*="_metadata"],[class*="_nextRun"] p){white-space:nowrap}`
+  + `${TASKS} :is(h1,h2,h3,button:not([class*="_recommendation"]),[class*="_rowSummary"],[class*="_metadata"],[class*="_nextRun"] p){white-space:nowrap}`
   + `${TASKS} :is([class*="_pageHeading"],[class*="_rowSummary"],[class*="_readonlyName"],[class*="_nextRun"] p,[class*="_empty"]){overflow-x:auto}`
   + `${TASKS} [class*="_pageHeading"] h1{flex:none}`
   + `${TASKS} [class*="_empty"] :is(h2,h3,p){max-width:100%;overflow-x:auto;text-align:left}`
