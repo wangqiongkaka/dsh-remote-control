@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply, Config } from '../dist/index.js'
 import { machinesCookie } from '../dist/machines.js'
@@ -135,9 +136,19 @@ setInterval(() => {}, 1000)
   await new Promise<void>(resolve => { backend?.listen(0, '127.0.0.1', resolve) })
   const dshPort = (backend.address() as AddressInfo).port
   let route: ConnectionFetchRoute | undefined
+  let loginReady = false
   const ctx = {
+    emit(server: unknown, event: string, base: string, entries: WebEntryUrl[]) {
+      expect(server).toBe(ctx.webServer)
+      expect(event).toBe('webserver/entry-url')
+      expect(base).toBe(`http://127.0.0.1:${dshPort}/`)
+      for (const url of ['https://other.example/?token=wrong', base + 'connect?token=wrong',
+        base + '?token=', base + '?token=a&token=b']) {
+        entries.push({ label: 'other', url, open: true })
+      }
+      if (loginReady) entries.push({ label: 'dsh web', url: base + '?token=launch', open: true })
+    },
     connection: {
-      authenticatedUrl: (url: string) => url + '?token=launch',
       fetch: { register(value: ConnectionFetchRoute) {
         if (value.path === '/api/remote-control/files') filesRoute = value
         else route = value
@@ -164,6 +175,10 @@ setInterval(() => {}, 1000)
     method: 'POST', body: JSON.stringify(body),
   }))
   expect((await post({ action: 'start', workspaceId: 'missing' })).status).toBe(409)
+  const unavailable = await post({ action: 'start' })
+  expect(unavailable.status).toBe(409)
+  expect(await unavailable.text()).toBe('DSH Web browser authentication is unavailable')
+  loginReady = true
   const started = await post({ action: 'start' })
   expect(started.status).toBe(200)
   const { url: first } = await started.json() as { url: string }

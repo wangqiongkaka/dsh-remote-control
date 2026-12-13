@@ -11,9 +11,11 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../dist/client/index.js'
 
-// Linked host primitives bundle their own React. Keep the plugin's modal contract on this test's React.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', async (importOriginal) => ({
-  ...await importOriginal<object>(),
+// The linked packages' root JS entries now only activate the host plugins.
+vi.mock('@deepseek-ai/dsh-client-ui-slots', () => import('@deepseek-ai/dsh-client-ui-slots/src/client/index.ts'))
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Button: 'button',
+  StateDot: ({ state }: { state: string }) => createElement('span', { 'data-state': state }),
   Modal: ({ open, onClose, title, closeLabel, children, footer }: {
     open: boolean; onClose(): void; title: string; closeLabel: string; children: ReactNode; footer: ReactNode
   }) => {

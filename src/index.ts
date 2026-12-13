@@ -14,7 +14,7 @@ import type { Duplex } from 'node:stream'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type {} from '@deepseek-ai/dsh-host-webserver'
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneDocument, remoteErrorDocument } from './phone-document.ts'
 import { computerFiles } from './remote-files.ts'
@@ -145,8 +145,22 @@ function sshArguments(ssh: SshConfig, proxyPort: number): string[] {
 }
 
 /** Exchange DSH's process token on loopback; this cookie never reaches the phone. */
-async function localCookie(ctx: Context): Promise<string> {
-  const url = ctx.connection.authenticatedUrl('http://127.0.0.1:' + String(ctx.webServer.port) + '/')
+async function localCookie(ctx: Context, port: number): Promise<string> {
+  const base = new URL(`http://127.0.0.1:${port}/`)
+  let url: string | undefined
+  if ('authenticatedUrl' in ctx.connection && typeof ctx.connection.authenticatedUrl === 'function') {
+    url = ctx.connection.authenticatedUrl(base.href)
+  } else {
+    const entries: WebEntryUrl[] = []
+    ctx.emit(ctx.webServer, 'webserver/entry-url', base.href, entries)
+    url = entries.find(entry => {
+      const candidate = URL.parse(entry.url)
+      if (candidate?.origin !== base.origin || candidate.pathname !== '/') return false
+      const tokens = candidate.searchParams.getAll('token')
+      return tokens.length === 1 && Boolean(tokens[0])
+    })?.url
+  }
+  if (!url) throw new Error('DSH Web browser authentication is unavailable')
   const response = await fetch(url, { redirect: 'manual' })
   const cookie = response.headers.get('set-cookie')?.split(';', 1)[0]
   await response.body?.cancel()
@@ -609,10 +623,10 @@ export function apply(ctx: Context, config: Config): void {
     const ssh = config.ssh ?? undefined
     if (ssh === undefined) throw new Error('SSH tunnel is not configured')
     const baseUrl = sshPublicUrl(ssh)
-    const dshCookie = await localCookie(ctx)
     const { port } = ctx.webServer
     // `port` is undefined until the listener binds; the tunnel cannot forward to an unbound server.
     if (port === undefined) throw new Error('DSH Web server has not bound a port')
+    const dshCookie = await localCookie(ctx, port)
     const pairing = browserProxy(baseUrl, port, dshCookie, config)
     const proxyPort = await listen(pairing.server)
     const child = spawn(ssh.binary, sshArguments(ssh, proxyPort), {
