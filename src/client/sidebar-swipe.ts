@@ -1,7 +1,7 @@
 /** Open and close the phone drawers with horizontal swipes. */
 
 import { AGENTS_COLLAPSED_ATTRIBUTE, DRAWER_WORKSPACE_SCROLL, GIT_HISTORY_REF } from './drawer-style.ts'
-import { EASE, SLOW } from '../narrow-style.ts'
+import { COMPOSER_SLOT_CONTENT, EASE, SLOW } from '../narrow-style.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 
@@ -1040,7 +1040,8 @@ export function followAgentBoardCollapse(): () => void {
 const STRIP = '[data-composer-card] > [class*="_row"]'
 
 /** The chips between the pinned ends: every tool seat, and the model seat of the trailing group. */
-const STRIP_CHIPS = ':scope > [class*="_tools"] [data-slot] > *, :scope > [class*="_trailing"] > [class*="_standardControls"] [data-slot] > *'
+const STRIP_CHIPS = `:scope > [class*="_tools"] ${COMPOSER_SLOT_CONTENT},`
+  + `:scope > [class*="_trailing"] > [class*="_standardControls"] ${COMPOSER_SLOT_CONTENT}`
 
 /**
  * Past either end of the phone composer's tool strip, stretch its chips and spring them back.

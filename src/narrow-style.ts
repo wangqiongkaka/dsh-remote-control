@@ -136,6 +136,9 @@ export const PHONE_HERO_COMPOSER_STYLE = `${HERO} > [data-conversation-scroll] >
  */
 const COMPOSER_ROW = '[data-composer-card] > [class*="_row"]:has(> [class*="_tools"]:not([hidden]))'
 
+// List slots add a second display:contents wrapper. Size and move the actual chip in both layouts.
+export const COMPOSER_SLOT_CONTENT = ':is([data-slot],[data-slot-item]) > :not([data-slot-item])'
+
 const MODAL = 'body > [role="presentation"]:has(> [role="dialog"])'
 
 const SETTINGS = '[data-shortcut-modal="settings"]'
@@ -471,13 +474,9 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   // gaps. Dissolve those boxes too so every visible control shares the row's spacing.
   + `${COMPOSER_ROW} > [class*="_tools"] > [class*="_modes"],`
   + `${COMPOSER_ROW} > [class*="_trailing"] > [class*="_standardControls"]{display:contents}`
-  // A strip scrolls only while its items keep their own width. A chip squeezed below its own
-  // content paints its glyphs outside its box, straight over the chip beside it, so nothing in the
-  // row shrinks; the cap below is then what keeps one long label from taking the whole strip. The
-  // host wraps every plugin seat in a `display: contents` slot element, so an item is a child of a
-  // dissolved group or a child of one of those wrappers.
+  // Let the strip scroll before the quota ring can shrink into the adjacent model label.
   + `${COMPOSER_ROW} > [class*="_tools"] > *:not([data-slot]),${COMPOSER_ROW} > [class*="_trailing"] > *:not([data-slot]),`
-  + `${COMPOSER_ROW} [data-slot] > *{flex:none}`
+  + `${COMPOSER_ROW} ${COMPOSER_SLOT_CONTENT}{flex:none}`
   // The left end. The attach button is a 28px circle inside a 28px box, so a chip sliding under it
   // still shows in the four corners the circle leaves clear and in the row's own left pad. The row
   // hands its 8px pads to the two end controls instead: the attach button becomes a 36px box that
@@ -500,14 +499,15 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + `${COMPOSER_ROW} > [class*="_trailing"] > [class*="_activity"]:has(~ [class*="_primary"] ~ [class*="_primary"]){right:84px}`
   // That end needs an opaque floor of its own: the send circle dims to `opacity:.4` whenever the
   // draft is empty and the microphone is a bare icon, so neither can hide a chip sliding under it.
-  // This pseudo-item is that floor. It stops dead at the microphone's left edge, so the last chip
-  // still reaches its own place when the strip is scrolled all the way, and it sits 4px short of
-  // its own width in the flow, so it paints the tail without adding to the strip's length.
+  // The cover and its 4px gap must leave 8px in the scroll range for the send button's right
+  // inset, or the cover clips the last chip even when the strip is scrolled all the way.
   + `${COMPOSER_ROW}::after{content:"";position:sticky;right:0;z-index:1;align-self:stretch;flex:none;`
-  + 'width:74px;margin-left:-78px;background:var(--dsw-specific-input-major)}'
+  + 'width:74px;margin-left:-70px;background:var(--dsw-specific-input-major)}'
   // A turn in flight widens the tail by one 34px circle and its gap; the floor follows it.
   + `${COMPOSER_ROW}:has(> [class*="_trailing"] > [class*="_primary"] ~ [class*="_primary"])::after{`
-  + 'width:112px;margin-left:-116px}'
+  + 'width:112px;margin-left:-108px}'
+  // An empty activity slot needs no cover for the 28px microphone and its 4px gap.
+  + `${COMPOSER_ROW}:not(:has(> [class*="_trailing"] > [class*="_activity"] button))::after{clip-path:inset(0 0 0 32px)}`
   // The strip scrolls, so every chip shows its whole label: lift harness-provider's own 220px cap,
   // which would otherwise ellipsize a long harness or model name.
   + `${COMPOSER_ROW} [class*="hp-chip"]{max-width:none}`

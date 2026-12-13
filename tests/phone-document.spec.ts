@@ -173,6 +173,15 @@ it('keeps plugin chips on the row spacing and shows every label in full', () => 
   expect(out).not.toContain('max-width:104px')
 })
 
+it('leaves the model chip reachable beside the pinned composer buttons', () => {
+  const out = phoneDocument('<head></head>')
+  const row = '[data-composer-card] > [class*="_row"]:has(> [class*="_tools"]:not([hidden]))'
+  // The cover and its 4px gap leave the send button's 8px inset in the scroll range.
+  expect(out).toContain('width:74px;margin-left:-70px')
+  expect(out).toContain('width:112px;margin-left:-108px')
+  expect(out).toContain(`${row}:not(:has(> [class*="_trailing"] > [class*="_activity"] button))::after{clip-path:inset(0 0 0 32px)}`)
+})
+
 // WebKit's rubber-band at the strip's edges would carry the sticky end buttons along with it.
 it('keeps the pinned composer ends still at the strip edges', () => {
   const out = phoneDocument('<head></head>')

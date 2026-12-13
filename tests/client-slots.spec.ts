@@ -10,6 +10,7 @@ import type { MenuOpenState } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { expect, it, vi } from 'vitest'
 import { apply } from '../dist/client/index.js'
+import { phoneDocument } from '../dist/phone-document.js'
 
 // The linked packages' root JS entries now only activate the host plugins.
 vi.mock('@deepseek-ai/dsh-client-ui-slots', () => import('@deepseek-ai/dsh-client-ui-slots/src/client/index.ts'))
@@ -1906,16 +1907,20 @@ it('closes the command launcher on a second click after its source is cleared', 
   }
 })
 
-it('springs the phone composer chips past either strip end while its pinned ends stay put', () => {
-  const proxy = document.createElement('style')
-  proxy.setAttribute('data-dsh-remote-control', '')
+it('keeps direct and wrapped composer chips unshrunk and springs them together past the pinned ends', () => {
+  const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
+  const proxy = doc.querySelector<HTMLStyleElement>('style[data-dsh-remote-control]')!
   document.head.append(proxy)
+  // jsdom does not apply media queries. Activate the built phone rules.
+  const phone = Array.from(proxy.sheet!.cssRules).find(rule => rule instanceof CSSMediaRule
+    && rule.conditionText === '(max-width: 720px)') as CSSMediaRule
+  proxy.textContent = Array.from(phone.cssRules, rule => rule.cssText).join('')
   const card = document.createElement('div')
   card.setAttribute('data-composer-card', '')
   card.innerHTML = '<div class="ui_conversation__row__h1">'
     + '<div class="ui_conversation__tools__h1"><button class="ui_conversation__add__h1">+</button>'
     + '<div class="ui_conversation__modes__h1"><div data-slot="p"><div id="mode">自动</div></div></div>'
-    + '<div data-slot="l"><div id="harness">Claude Code</div></div></div>'
+    + '<div data-slot="l"><div data-slot-item><div id="harness">Claude Code · 100%</div></div></div></div>'
     + '<div class="ui_conversation__trailing__h1"><div class="ui_conversation__standardControls__h1">'
     + '<div data-slot="m"><div id="model">Opus</div></div></div>'
     + '<div class="ui_conversation__activity__h1"><div data-slot="a"><button id="mic">mic</button></div></div>'
@@ -1943,6 +1948,7 @@ it('springs the phone composer chips past either strip end while its pinned ends
   const disposers: (() => void)[] = []
   try {
     apply(context(slots(), disposers))
+    for (const chip of chips) expect.soft(getComputedStyle(chip).flexShrink, chip.id).toBe('0')
     // At the start, a further rightward drag stretches the chips, capped, and springs back on release.
     strip.scrollLeft = 0
     touch('touchstart', 100)
