@@ -70,8 +70,8 @@ it('keeps the active phone composer at the bottom while the chat scrolls without
 it('docks the blank phone composer and gives its editor the active composer floor', () => {
   const out = phoneDocument('<head></head>')
   const phone = out.slice(out.indexOf('@media (max-width: 720px){'), out.indexOf('@media (max-width: 1023px){'))
-  const hero = '[class*="_frame"]:has([class*="_sidebarCol"]) [data-phase="hero"] > [data-conversation-content]'
-  expect(phone).toContain(`${hero} > [data-conversation-scroll] > [data-composer-seat]{position:absolute !important;inset:0}`)
+  const hero = '[class*="_frame"]:has([class*="_sidebarCol"]) [data-phase="hero"] [data-conversation-content]:not([data-conversation-variant="embedded"])'
+  expect(phone).toContain(`${hero} [data-conversation-scroll] > [data-composer-seat]{position:absolute !important;inset:0}`)
   expect(phone).toContain(`${hero} [class*="_composerHero"]{flex:1;min-height:0;justify-content:flex-end;padding-bottom:0}`)
   expect(phone).toContain(`${hero} [class*="_composerHero"] > :first-child{flex:1;min-height:0;height:auto;overflow:hidden}`)
   expect(phone).toContain(`${hero} [data-composer-input]{min-height:36px !important}`)

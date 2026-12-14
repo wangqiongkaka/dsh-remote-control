@@ -9,11 +9,15 @@ afterEach(() => { dispose?.(); dispose = undefined; document.head.replaceChildre
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
 // The host's New Session stack (ConversationContent, EmptyHero, AgentPresetSeat, WorktreeToggle).
-function mount({ options = true } = {}) {
+function mount({ options = true, wrapped = false } = {}) {
   const frame = document.createElement('main')
   frame.className = 'AppFrame_frame_x'
   frame.innerHTML = '<aside class="Layout_sidebarCol_x"></aside>'
-    + '<div data-phase="hero"><div data-conversation-content=""><div class="ConversationRoot_composerStack_x ConversationRoot_composerHero_x">'
+    + '<div data-phase="hero">'
+    + (wrapped ? '<div data-slot-factory="conversation.content" style="display:contents">' : '')
+    + '<div data-conversation-content data-content-phase="hero" data-conversation-variant="main">'
+    + (wrapped ? '<div data-slot="conversation.hero.frame" style="display:contents"><div data-slot-children="conversation.hero.frame" style="display:contents">' : '')
+    + '<div data-conversation-scroll><div data-composer-seat><div class="ConversationRoot_composerStack_x ConversationRoot_composerHero_x">'
     + '<div class="HeroShell_root_x">探索未至之境</div>'
     + '<div class="ConversationRoot_heroWorkspaceRow_x">'
     + '<button type="button" class="EmptyHero_workspace_x" aria-haspopup="menu" aria-expanded="false"><svg class="EmptyHero_folder_x"></svg>'
@@ -28,7 +32,7 @@ function mount({ options = true } = {}) {
       + '</span></div>' : '')
     + '</div>'
     + '<div class="InputBar_root_x InputBar_hero_x"><div data-composer-card="">输入框</div></div>'
-    + '</div></div></div>'
+    + '</div></div></div>' + (wrapped ? '</div></div></div>' : '') + '</div></div>'
   document.body.append(frame)
   const row = frame.querySelector<HTMLElement>('[class*="_heroWorkspaceRow"]')!
   return { frame, row, capsule: () => frame.querySelector<HTMLButtonElement>('[data-remote-control-hero-summary]') }
@@ -86,6 +90,19 @@ it('opens the sheet from the capsule and closes it on a tap beside it without pa
   expect(reached).toHaveBeenCalledTimes(1)
 })
 
+it.each(['pointerdown', 'keydown'])('allows the next %s after WebKit dismisses without a click', (type) => {
+  const { frame, capsule } = mount()
+  dispose = applyDrawerSelection()
+  capsule()!.click()
+  frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  expect(capsule()!.getAttribute('aria-expanded')).toBe('false')
+  capsule()!.dispatchEvent(type === 'keydown'
+    ? new KeyboardEvent(type, { key: 'Enter', bubbles: true })
+    : new PointerEvent(type, { bubbles: true }))
+  capsule()!.click()
+  expect(capsule()!.getAttribute('aria-expanded')).toBe('true')
+})
+
 it('lets an open host menu close first, and opens the sheet for a picker the host opens elsewhere', async () => {
   const { frame, row } = mount()
   dispose = applyDrawerSelection()
@@ -120,7 +137,32 @@ it('removes the capsule with the row, and restores the row when disposed', async
   expect(second.row.hasAttribute('role')).toBe(false)
 })
 
-it('hides only a row the script took over, and lays the open row out as the sheet', () => {
+it('leaves embedded conversations alone', () => {
+  const { frame, capsule } = mount({ wrapped: true })
+  frame.querySelector('[data-conversation-content]')!.setAttribute('data-conversation-variant', 'embedded')
+  dispose = applyDrawerSelection()
+  expect(capsule()).toBeNull()
+})
+
+it('restores the host controls when rotating past phone width and reattaches once on return', () => {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', (query: string) => query === '(max-width: 720px)' ? media : undefined)
+  try {
+    const { frame, row, capsule } = mount({ wrapped: true })
+    dispose = applyDrawerSelection()
+    capsule()!.click()
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    expect(capsule()).toBeNull()
+    expect(row.hasAttribute('data-remote-control-hero-open')).toBe(false)
+    media.matches = true
+    media.dispatchEvent(new Event('change'))
+    expect(frame.querySelectorAll('[data-remote-control-hero-summary]')).toHaveLength(1)
+    expect(capsule()?.getAttribute('aria-expanded')).toBe('false')
+  } finally { vi.unstubAllGlobals() }
+})
+
+it.each([false, true])('hides only a managed row and opens the sheet (slot wrappers: %s)', (wrapped) => {
   const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
   for (const node of doc.querySelectorAll('style')) {
     const style = document.createElement('style')
@@ -133,20 +175,23 @@ it('hides only a row the script took over, and lays the open row out as the shee
     .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)')
     .flatMap(rule => Array.from(rule.cssRules).map(child => child.cssText)).join('')
   document.head.append(phone)
-  const { row, capsule } = mount()
+  const { frame, row, capsule } = mount({ wrapped })
   // Proxy styles alone (no script): the one-line row stays.
   expect(getComputedStyle(row).display).not.toBe('none')
   dispose = applyDrawerSelection()
   expect(getComputedStyle(row).display).toBe('none')
+  expect(getComputedStyle(frame.querySelector('[data-composer-seat]')!).position).toBe('absolute')
   row.setAttribute('data-remote-control-hero-open', '')
   const sheet = getComputedStyle(row)
   expect(sheet.display).toBe('flex')
   expect(sheet.flexDirection).toBe('column')
   expect(sheet.position).toBe('absolute')
+  expect(sheet.overflowY).toBe('auto')
   expect(sheet.left).toBe('var(--dsh-composer-side-clearance)')
   expect(getComputedStyle(row.querySelector('[class*="_heroOptions"]')!).display).toBe('contents')
   expect(getComputedStyle(row.querySelector('input[type="checkbox"]')!).width).toBe('44px')
   expect(getComputedStyle(capsule()!).height).toBe('48px')
+  expect(getComputedStyle(capsule()!.querySelector('[data-part="rest"]')!).flexShrink).toBe('0')
   // Every entry, the preset in its slot anchor included, is one labelled sheet row.
   const item = (selector: string) => getComputedStyle(row.querySelector(selector)!)
   for (const selector of ['[class*="_workspace"]', '[class*="_seat"]', '[data-forge-current-branch]']) {
@@ -154,6 +199,7 @@ it('hides only a row the script took over, and lays the open row out as the shee
     expect(item(selector).minHeight).toBe('50px')
   }
   expect(item('[class*="_seatIcon"]').display).toBe('none')
+  expect(item('[class*="_workspaceLabel"]').overflowWrap).toBe('anywhere')
   // The scrim is a fixed layer, since a spread shadow is clipped by the scroll body and leaves the
   // safe-area inset undimmed; it lets taps through to the script that closes the sheet.
   expect(sheet.boxShadow).not.toContain('100vmax')

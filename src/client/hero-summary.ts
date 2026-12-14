@@ -7,11 +7,13 @@
  * entry still opens the host's own picker. Without this script the row keeps its one-line layout.
  */
 
+import { HERO } from '../narrow-style.ts'
+
 export const HERO_ROW_ATTRIBUTE = 'data-remote-control-hero-row'
 export const HERO_OPEN_ATTRIBUTE = 'data-remote-control-hero-open'
 export const HERO_SUMMARY_ATTRIBUTE = 'data-remote-control-hero-summary'
 
-const ROW = '[class*="_composerHero"] > [class*="_heroWorkspaceRow"]'
+const ROW = `${HERO} [class*="_composerHero"] > [class*="_heroWorkspaceRow"]`
 /** Portaled host popups the sheet's controls open; a tap inside one belongs to the sheet. */
 const POPUP = '[role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-anchor-side]'
 const SVG = 'http://www.w3.org/2000/svg'
@@ -77,8 +79,11 @@ function attach(row: HTMLElement): () => void {
     capsule.setAttribute('aria-expanded', String(open))
   }
   const toggle = (): void => { set(!row.hasAttribute(HERO_OPEN_ATTRIBUTE)) }
+  // WebKit may omit click after a tap on blank space. Never suppress the next gesture.
+  const reset = (): void => { swallow = false }
   // A tap beside the sheet only closes it; the click under the scrim never reaches the page.
   const down = (event: PointerEvent): void => {
+    reset()
     if (!row.hasAttribute(HERO_OPEN_ATTRIBUTE) || !(event.target instanceof Node)) return
     if (row.contains(event.target) || capsule.contains(event.target)) return
     if (event.target instanceof Element && event.target.closest(POPUP)) return
@@ -98,6 +103,7 @@ function attach(row: HTMLElement): () => void {
   row.addEventListener('change', sync)
   capsule.addEventListener('click', toggle)
   document.addEventListener('pointerdown', down, true)
+  document.addEventListener('keydown', reset, true)
   document.addEventListener('click', click, true)
   set(false)
   sync()
@@ -105,21 +111,24 @@ function attach(row: HTMLElement): () => void {
     changes.disconnect()
     row.removeEventListener('change', sync)
     document.removeEventListener('pointerdown', down, true)
+    document.removeEventListener('keydown', reset, true)
     document.removeEventListener('click', click, true)
     capsule.remove()
     for (const attribute of [HERO_ROW_ATTRIBUTE, HERO_OPEN_ATTRIBUTE, 'role', 'aria-label']) row.removeAttribute(attribute)
   }
 }
 
-/** Follow every hero row on the page until disposed. The caller owns the phone gate. */
+/** The drawer also runs on tablets, but the summary's stylesheet only applies on phones. */
 export function followHeroSummary(): () => void {
+  const phone = window.matchMedia?.('(max-width: 720px)')
   const rows = new Map<HTMLElement, () => void>()
   const scan = (): void => {
     for (const [row, dispose] of rows) {
-      if (row.isConnected) continue
+      if (row.isConnected && phone?.matches !== false) continue
       dispose()
       rows.delete(row)
     }
+    if (phone?.matches === false) return
     for (const row of document.querySelectorAll<HTMLElement>(ROW)) {
       if (!rows.has(row)) rows.set(row, attach(row))
     }
@@ -134,8 +143,10 @@ export function followHeroSummary(): () => void {
     }
   })
   observer.observe(document.body, { childList: true, subtree: true })
+  phone?.addEventListener('change', scan)
   scan()
   return () => {
+    phone?.removeEventListener('change', scan)
     observer.disconnect()
     for (const dispose of rows.values()) dispose()
     rows.clear()

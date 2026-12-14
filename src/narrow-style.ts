@@ -48,7 +48,8 @@ const SLIDE = `transform ${SLOW} ${EASE}`
 /** The main chat scroller; other views own their composer overlay positioning. */
 const CHAT_SCROLL = `${FRAME} [data-phase="active"] > [data-conversation-content] > [data-conversation-scroll]:not(:has([data-conversation-composer-overlay]))`
 
-const HERO = `${FRAME} [data-phase="hero"] > [data-conversation-content]`
+// The conversation.content factory and hero.frame slot can each add display:contents anchors.
+export const HERO = `${FRAME} [data-phase="hero"] [data-conversation-content]:not([data-conversation-variant="embedded"])`
 
 // The summary capsule and settings sheet (client/hero-summary.ts). Every rule hangs on the marks
 // that script sets, so without it the row keeps the one-line layout above.
@@ -70,15 +71,15 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   + `${HERO} [class*="_composerHero"]:has(> [data-remote-control-hero-row]){position:relative}`
   // One 22px line in a 48px bar; the pads put the folder over the attach circle and the chevron
   // disc over the send circle.
-  + `${CAPSULE}{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;align-self:stretch;height:48px;`
+  + `${CAPSULE}{all:unset;box-sizing:border-box;display:flex;flex:none;align-items:center;gap:6px;align-self:stretch;height:48px;`
   // The card's 28px radius would round a 48px bar into a pill; 16px keeps its straight sides.
   + `margin:4px var(--dsh-composer-side-clearance) 0;padding:0 8px 0 14px;${CARD_SURFACE};border-radius:16px;box-shadow:var(--dsw-elevation-soft);`
   + 'color:var(--dsw-alias-label-primary);font-size:15px;line-height:22px;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}'
   + `${CAPSULE}:focus-visible{outline:2px solid currentColor;outline-offset:2px}`
   + `${CAPSULE} > svg{flex:none}`
-  // The workspace keeps most of the room, but a long one still leaves the branch in sight.
-  + `${CAPSULE} [data-part="name"]{flex:0 1 auto;min-width:0;max-width:55%;overflow:hidden;text-overflow:ellipsis;font-weight:500}`
-  + `${CAPSULE} [data-part="rest"]{flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary)}`
+  // Short branch and preset names stay readable; a long branch still leaves room for the project.
+  + `${CAPSULE} [data-part="name"]{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500}`
+  + `${CAPSULE} [data-part="rest"]{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary)}`
   + `${CAPSULE} [data-part="disc"]{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin-left:auto;`
   + 'border-radius:17px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}'
   + `${CAPSULE}[aria-expanded="true"] [data-part="disc"] svg{transform:rotate(180deg)}`
@@ -87,20 +88,21 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   // closes the sheet.
   + `${CAPSULE}[aria-expanded="true"]::before{content:"";position:fixed;inset:0;z-index:19;pointer-events:none;background:rgba(0,0,0,.45)}`
   + `${SHEET}{position:absolute;left:var(--dsh-composer-side-clearance);right:var(--dsh-composer-side-clearance);bottom:0;z-index:20;`
+  + 'max-height:100%;overflow-y:auto;overscroll-behavior:contain;'
   + `display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:0;margin:0;padding:8px 14px;box-sizing:border-box;${CARD_SURFACE};`
   + 'box-shadow:var(--dsw-elevation-soft);color:var(--dsw-alias-label-primary);font-size:15px;line-height:22px}'
   + `${SHEET}::before{content:"";order:-2;flex:none;align-self:center;width:36px;height:5px;margin-bottom:10px;border-radius:3px;background:var(--dsw-alias-border-l3)}`
   + `${SHEET}::after{content:"新会话设置";order:-1;padding:4px 4px 8px;font-size:16px;font-weight:600}`
   + `${SHEET} [class*="_heroOptions"],${SHEET} [data-forge-worktree]{display:contents}`
   + `${SHEET} [class*="_menuAnchor"],${SHEET} [data-forge-worktree] > :has([data-forge-base-branch]){display:block;width:100%}`
-  + `${SHEET_ITEMS.join(',')}{display:flex;align-items:center;gap:12px;box-sizing:border-box;width:100%;max-width:none;min-height:50px;height:auto;`
-  + 'margin:0;padding:0 4px;border:0;border-radius:0;background:none;color:var(--dsw-alias-label-primary);font-size:15px;line-height:22px;text-align:left}'
+  + `${SHEET_ITEMS.join(',')}{display:flex;flex:none;align-items:center;gap:12px;box-sizing:border-box;width:100%;max-width:none;min-height:50px;height:auto;`
+  + 'margin:0;padding:6px 4px;border:0;border-radius:0;background:none;color:var(--dsw-alias-label-primary);font-size:15px;line-height:22px;text-align:left}'
   + `${[SHEET_PRESET, SHEET_BRANCH, SHEET_WORKTREE].join(',')}{border-top:1px solid var(--dsw-alias-border-l1)}`
   + `${SHEET_ITEMS.map(item => `${item}::before`).join(',')}{flex:none;width:76px;color:var(--dsw-alias-label-secondary);font-size:14px}`
   + `${SHEET_PROJECT}::before{content:"项目"}${SHEET_PRESET}::before{content:"Agent 预设"}`
   + `${SHEET_BRANCH}::before{content:"分支"}${SHEET_WORKTREE}::before{content:"工作树"}`
   + `${SHEET_PROJECT} [class*="_folder"],${SHEET_PRESET} [class*="_seatIcon"],${SHEET_BRANCH} > svg:first-child{display:none}`
-  + `${SHEET_ITEMS.slice(0, 3).map(item => `${item} > span`).join(',')}{flex:1 1 auto;min-width:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`
+  + `${SHEET_ITEMS.slice(0, 3).map(item => `${item} > span`).join(',')}{flex:1 1 auto;min-width:0;padding:0;white-space:normal;overflow-wrap:anywhere}`
   // Rows that open a host picker point right; the plain current-branch tip has no chevron.
   + `${SHEET_ITEMS.slice(0, 3).map(item => `${item} [class*="_chevron"]`).join(',')}{flex:none;width:14px;height:14px;margin-left:auto;`
   + 'transform:rotate(-90deg);color:var(--dsw-alias-label-tertiary)}'
@@ -112,7 +114,7 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   + `${SHEET_SWITCH}:checked{background:#4D6BFE}${SHEET_SWITCH}:checked::after{transform:translateX(18px)}`
 
 /** Keep the welcome mark in the free space above a phone's shared, bottom-aligned composer. */
-export const PHONE_HERO_COMPOSER_STYLE = `${HERO} > [data-conversation-scroll] > [data-composer-seat]{position:absolute !important;inset:0}`
+export const PHONE_HERO_COMPOSER_STYLE = `${HERO} [data-conversation-scroll] > [data-composer-seat]{position:absolute !important;inset:0}`
   // The New Session row keeps one line on a phone: ui-forge stacks its branch chip over the
   // worktree checkbox below 600px, and that pair plus the two leading chips overruns the row.
   // Undo the stack, then buy the ~45px it needs from the row's own padding and the chips' inner

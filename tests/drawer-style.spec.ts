@@ -14,7 +14,7 @@ it('also docks the blank composer after a client-only reload', () => {
     const phone = Array.from(sheet()!.sheet!.cssRules).find(rule => rule instanceof CSSMediaRule
       && rule.conditionText === '(max-width: 720px)') as CSSMediaRule
     const rules = Array.from(phone.cssRules).map(rule => rule.cssText).join('')
-    expect(rules).toContain('[data-phase="hero"] > [data-conversation-content] > [data-conversation-scroll] > [data-composer-seat]')
+    expect(rules).toContain('[data-conversation-scroll] > [data-composer-seat]')
     expect(rules).toContain('inset: 0')
     expect(rules).toContain('min-height: 36px !important')
   } finally { dispose() }
