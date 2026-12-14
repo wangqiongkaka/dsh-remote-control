@@ -404,6 +404,7 @@ export const PHONE_SUPERAGENT_STYLE = `${SA}{padding:0 16px;scroll-padding:calc(
 /** Share the compact settings layout with already-open pages when the client reloads. */
 export const PHONE_SETTINGS_STYLE = `${MODAL}:has(> ${SETTINGS}){height:var(--dsh-remote-keyboard-height,100dvh) !important;bottom:auto !important;align-items:flex-end;box-sizing:border-box;position:fixed !important;background:transparent !important;`
   + 'padding:max(8px,var(--dsh-remote-top-clearance)) 0 0 !important}'
+  + `${MODAL}:has(> ${SETTINGS}) > [class*="_mask"]{bottom:0}`
   + `${MODAL} > ${SETTINGS}{box-sizing:border-box;display:flex !important;flex-direction:column !important;width:100% !important;max-width:none !important;`
   + `height:min(calc(var(--dsh-settings-ratio,.5) * var(--dsh-remote-keyboard-height,100dvh)),100%) !important;padding-bottom:var(--dsh-remote-bottom-clearance);border-radius:24px 24px 0 0;animation:dsh-remote-settings-in ${SLOW} ${EASE}}`
   + `${SETTINGS} > [data-dsh-settings-resize]{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:44px;padding:0;border:0;background:none;`
@@ -472,6 +473,7 @@ export const PHONE_SAFE_AREA_STYLE = 'html{--dsh-remote-bottom-clearance:max(8px
   + 'height:calc(var(--dsh-remote-keyboard-height,100dvh) - var(--dsh-remote-bottom-clearance)) !important;'
   + 'padding-top:max(24px,var(--dsh-remote-top-clearance)) !important;'
   + 'padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}'
+  + `${MODAL} > [class*="_mask"]{bottom:calc(0px - var(--dsh-remote-bottom-clearance,0px))}`
   + `${MODAL} > [role="dialog"]{max-height:100%}`
   + `${MODAL} > [role="dialog"] > [class*="_content"]{min-height:0;overflow-y:auto}`
   // Harness approvals put the entire command in the non-shrinking question header.

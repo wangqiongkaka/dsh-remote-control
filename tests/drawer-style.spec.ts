@@ -933,3 +933,38 @@ it('overrides the native drawer width and mask after client reloads', () => {
     expect(text).toContain('[data-sidebar-drawer] [class*="_sidebarCol"]{width:100vw !important}')
   } finally { dispose() }
 })
+
+it.each(['proxy', 'reload'] as const)('extends host modal masks across the bottom safe area without overshooting the phone settings sheet (%s)', source => {
+  const host = document.createElement('style')
+  host.textContent = '.modal_root{position:fixed;inset:0}.modal_mask{position:absolute;top:0;right:0;bottom:0;left:0}'
+  const switcher = document.createElement('div')
+  switcher.className = 'modal_root'
+  switcher.setAttribute('role', 'presentation')
+  switcher.innerHTML = '<div class="modal_mask" aria-hidden="true"></div><div role="dialog" aria-label="切换电脑"></div>'
+  const settings = document.createElement('div')
+  settings.className = 'modal_root'
+  settings.setAttribute('role', 'presentation')
+  settings.innerHTML = '<div class="modal_mask" aria-hidden="true"></div><div role="dialog" data-shortcut-modal="settings"></div>'
+  document.body.append(switcher, settings)
+  const proxy = source === 'proxy'
+    ? Array.from(new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html').querySelectorAll('style')) : []
+  document.head.append(...proxy)
+  const dispose = source === 'reload' ? applyDrawerSelection() : () => {}
+  // Activate the built 1023px and 720px rules in source order, with the host modal sheet arriving afterwards.
+  const active = document.createElement('style')
+  const rulesFor = (queries: string[]) => Array.from(document.styleSheets).flatMap(s => Array.from(s.cssRules))
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && queries.includes(rule.conditionText))
+    .flatMap(rule => Array.from(rule.cssRules, child => child.cssText)).join('')
+  active.textContent = rulesFor(['(max-width: 1023px)', '(max-width: 720px)'])
+  document.head.append(active, host)
+  try {
+    expect(getComputedStyle(switcher.querySelector('.modal_mask')!).bottom).toBe('calc(0px - var(--dsh-remote-bottom-clearance,0px))')
+    expect(getComputedStyle(settings.querySelector('.modal_mask')!).bottom).toBe('0px')
+    // Tablet widths (721–1023px) keep settings centered above the bottom clearance, so its mask extends too.
+    active.textContent = rulesFor(['(max-width: 1023px)'])
+    expect(getComputedStyle(settings.querySelector('.modal_mask')!).bottom).toBe('calc(0px - var(--dsh-remote-bottom-clearance,0px))')
+  } finally {
+    dispose(); active.remove(); host.remove(); switcher.remove(); settings.remove()
+    for (const node of proxy) node.remove()
+  }
+})
