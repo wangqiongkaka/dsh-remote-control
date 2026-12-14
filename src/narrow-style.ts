@@ -19,6 +19,8 @@ const SHELL_DOC = 'html:has([class*="_sidebarCol"])'
 /** The sidebar column as the phone drawer: always while it is open, and closed too while no right panel holds a track. */
 const DRAWER = `${FRAME}[data-rightbar-collapsed] [class*="_sidebarCol"],${FRAME}:not([data-sidebar-collapsed]) [class*="_sidebarCol"]`
 
+export const PHONE_INSPECTOR_STYLE = '[data-slot="shell.overlay"] [data-plugin="@deepseek-ai/dsh-experimental-inspector"] button[class*="_launcher"]{display:none !important}'
+
 /** Native drawers added in 0.2.2 bring inline widths and a second mask; keep one mobile drawer owner. */
 export const PHONE_NATIVE_DRAWER_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_sidebarCol"]{width:min(84vw,320px) !important}`
   + `${FRAME}[data-sidebar-drawer] [data-sidebar-mask]{display:none !important}`
@@ -68,7 +70,6 @@ const CARD_SURFACE = 'border-radius:var(--dsw-radius-panel);background:var(--dsw
   + '--dsw-elevation-stroke-color:var(--dsw-alias-border-l2)'
 
 const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){display:none}`
-  + `${HERO} [class*="_composerHero"]:has(> [data-remote-control-hero-row]){position:relative}`
   // One 22px line in a 48px bar; the pads put the folder over the attach circle and the chevron
   // disc over the send circle.
   + `${CAPSULE}{all:unset;box-sizing:border-box;display:flex;flex:none;align-items:center;gap:6px;align-self:stretch;height:48px;`
@@ -83,9 +84,7 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   + `${CAPSULE} [data-part="disc"]{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;margin-left:auto;`
   + 'border-radius:17px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}'
   + `${CAPSULE}[aria-expanded="true"] [data-part="disc"] svg{transform:rotate(180deg)}`
-  // Open: the same host row, over the composer card and as wide as it. The scrim is fixed so the
-  // scroll body cannot clip it off the safe-area inset, and lets taps through to the script that
-  // closes the sheet.
+  // The host's positioned conversation body anchors the sheet. Keep the centered stack static.
   + `${CAPSULE}[aria-expanded="true"]::before{content:"";position:fixed;inset:0;z-index:19;pointer-events:none;background:rgba(0,0,0,.45)}`
   + `${SHEET}{position:absolute;left:var(--dsh-composer-side-clearance);right:var(--dsh-composer-side-clearance);bottom:0;z-index:20;`
   + 'max-height:100%;overflow-y:auto;overscroll-behavior:contain;'
@@ -113,8 +112,8 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   + 'box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s}'
   + `${SHEET_SWITCH}:checked{background:#4D6BFE}${SHEET_SWITCH}:checked::after{transform:translateX(18px)}`
 
-/** Keep the welcome mark in the free space above a phone's shared, bottom-aligned composer. */
-export const PHONE_HERO_COMPOSER_STYLE = `${HERO} [data-conversation-scroll] > [data-composer-seat]{position:absolute !important;inset:0}`
+/** Keep the host's centered stack, but allow scrolling from the top when the keyboard leaves too little room. */
+export const PHONE_HERO_COMPOSER_STYLE = `${HERO} [data-conversation-scroll]{justify-content:safe center}`
   // The New Session row keeps one line on a phone: ui-forge stacks its branch chip over the
   // worktree checkbox below 600px, and that pair plus the two leading chips overruns the row.
   // Undo the stack, then buy the ~45px it needs from the row's own padding and the chips' inner
@@ -125,8 +124,6 @@ export const PHONE_HERO_COMPOSER_STYLE = `${HERO} [data-conversation-scroll] > [
   + `${HERO} [class*="_heroWorkspaceRow"] :is([class*="_workspace"],[class*="_seat"]){padding:0 5px;gap:3px}`
   + `${HERO} [data-forge-worktree]{flex-direction:row !important;align-items:center !important;gap:0 !important}`
   + `${HERO} [data-forge-worktree] > *{padding:0 4px;gap:4px}`
-  + `${HERO} [class*="_composerHero"]{flex:1;min-height:0;justify-content:flex-end;padding-bottom:0}`
-  + `${HERO} [class*="_composerHero"] > :first-child{flex:1;min-height:0;height:auto;overflow:hidden}`
   + `${HERO} [data-composer-input]{min-height:36px !important}`
   + `${HERO} [data-composer-card] [class*="_placeholder"]{display:block;white-space:nowrap}`
   + HERO_SUMMARY_STYLE
@@ -590,7 +587,7 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + '[data-shortcut-modal="settings"] .hp-set-title{font-size:16px;line-height:24px;font-weight:500;flex-wrap:wrap}'
   + '[data-shortcut-modal="settings"] .hp-set-hint{font-size:14px;line-height:21px}'
   + '}'
-  + '@media (max-width: 1023px){' + PHONE_SAFE_AREA_STYLE + '}</style>'
+  + '@media (max-width: 1023px){' + PHONE_SAFE_AREA_STYLE + PHONE_INSPECTOR_STYLE + '}</style>'
   // The shell keeps a 56px icon rail whenever it is not a desktop window (AppFrame's collapsedWidth),
   // which a phone cannot spare: the closed sidebar takes no track at all, and the header control in
   // `conversation.header.leading` opens it. The rule stays off frames that give the right panel a

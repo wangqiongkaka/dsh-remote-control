@@ -163,6 +163,10 @@ it('restores the host controls when rotating past phone width and reattaches onc
 })
 
 it.each([false, true])('hides only a managed row and opens the sheet (slot wrappers: %s)', (wrapped) => {
+  // The host positions the non-scrolling conversation body, not the centered composer.
+  const host = document.createElement('style')
+  host.textContent = '[data-conversation-content]{position:relative}'
+  document.head.append(host)
   const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
   for (const node of doc.querySelectorAll('style')) {
     const style = document.createElement('style')
@@ -180,12 +184,20 @@ it.each([false, true])('hides only a managed row and opens the sheet (slot wrapp
   expect(getComputedStyle(row).display).not.toBe('none')
   dispose = applyDrawerSelection()
   expect(getComputedStyle(row).display).toBe('none')
-  expect(getComputedStyle(frame.querySelector('[data-composer-seat]')!).position).toBe('absolute')
+  expect(getComputedStyle(frame.querySelector('[data-composer-seat]')!).position).not.toBe('absolute')
+  expect(getComputedStyle(frame.querySelector('[class*="HeroShell"]')!).flexGrow).not.toBe('1')
   row.setAttribute('data-remote-control-hero-open', '')
   const sheet = getComputedStyle(row)
   expect(sheet.display).toBe('flex')
   expect(sheet.flexDirection).toBe('column')
   expect(sheet.position).toBe('absolute')
+  expect(sheet.bottom).toBe('0px')
+  expect(sheet.maxHeight).toBe('100%')
+  let anchor = row.parentElement
+  while (anchor && !['relative', 'absolute', 'fixed', 'sticky'].includes(getComputedStyle(anchor).position)) {
+    anchor = anchor.parentElement
+  }
+  expect(anchor).toBe(frame.querySelector('[data-conversation-content]'))
   expect(sheet.overflowY).toBe('auto')
   expect(sheet.left).toBe('var(--dsh-composer-side-clearance)')
   expect(getComputedStyle(row.querySelector('[class*="_heroOptions"]')!).display).toBe('contents')
