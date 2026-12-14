@@ -158,6 +158,7 @@ export const COMPOSER_SLOT_CONTENT = ':is([data-slot],[data-slot-item]) > :not([
 const MODAL = 'body > [role="presentation"]:has(> [role="dialog"])'
 
 const SETTINGS = '[data-shortcut-modal="settings"]'
+const SETTINGS_OVERLAY = `:is(body,body > [data-document-portal]) > [role="presentation"]:has(> ${SETTINGS})`
 const SETTING_CHOICE = `${SETTINGS} [data-slot="settings.general.item"] [class*="_row"]:has(> [class*="_rowText"] [class*="_desc"]):has([class*="_selector"])`
 
 const PLUGINS = '[data-plugin-panel]'
@@ -402,10 +403,10 @@ export const PHONE_SUPERAGENT_STYLE = `${SA}{padding:0 16px;scroll-padding:calc(
   + 'html .dt-toast{top:calc(var(--dsh-remote-top-clearance,0px) + 8px);max-width:calc(100vw - 32px)}'
 
 /** Share the compact settings layout with already-open pages when the client reloads. */
-export const PHONE_SETTINGS_STYLE = `${MODAL}:has(> ${SETTINGS}){height:var(--dsh-remote-keyboard-height,100dvh) !important;bottom:auto !important;align-items:flex-end;box-sizing:border-box;position:fixed !important;background:transparent !important;`
+export const PHONE_SETTINGS_STYLE = `${SETTINGS_OVERLAY}{top:var(--dsh-remote-keyboard-shift,0px) !important;height:var(--dsh-remote-keyboard-height,100dvh) !important;bottom:auto !important;align-items:flex-end;box-sizing:border-box;position:fixed !important;background:transparent !important;`
   + 'padding:max(8px,var(--dsh-remote-top-clearance)) 0 0 !important}'
-  + `${MODAL}:has(> ${SETTINGS}) > [class*="_mask"]{bottom:0}`
-  + `${MODAL} > ${SETTINGS}{box-sizing:border-box;display:flex !important;flex-direction:column !important;width:100% !important;max-width:none !important;`
+  + `${SETTINGS_OVERLAY} > [class*="_mask"]{bottom:0}`
+  + `${SETTINGS_OVERLAY} > ${SETTINGS}{box-sizing:border-box;display:flex !important;flex-direction:column !important;width:100% !important;max-width:none !important;`
   + `height:min(calc(var(--dsh-settings-ratio,.5) * var(--dsh-remote-keyboard-height,100dvh)),100%) !important;padding-bottom:var(--dsh-remote-bottom-clearance);border-radius:24px 24px 0 0;animation:dsh-remote-settings-in ${SLOW} ${EASE}}`
   + `${SETTINGS} > [data-dsh-settings-resize]{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:44px;padding:0;border:0;background:none;`
   + 'color:var(--dsw-alias-label-tertiary);cursor:ns-resize;touch-action:none;user-select:none}'

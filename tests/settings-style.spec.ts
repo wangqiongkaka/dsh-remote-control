@@ -3,7 +3,11 @@ import { expect, it } from 'vitest'
 import { phoneDocument } from '../dist/phone-document.js'
 import { applyDrawerSelection } from '../dist/client/drawer-style.js'
 
-it.each([['proxy', false], ['reload', false], ['proxy', true], ['reload', true]] as const)('adapts settings navigation, long rows and font controls on phones (%s, grid: %s)', (source, grid) => {
+it.each([
+  ['proxy', false, false], ['reload', false, false],
+  ['proxy', true, false], ['reload', true, false],
+  ['proxy', true, true], ['reload', true, true],
+] as const)('adapts settings navigation, long rows and font controls on phones (%s, grid: %s, portal: %s)', (source, grid, portal) => {
   const host = document.createElement('style')
   host.textContent = '.pref_row{display:flex;align-items:center}.font_arrows{position:absolute;opacity:0}'
   const overlay = document.createElement('div')
@@ -29,7 +33,13 @@ it.each([['proxy', false], ['reload', false], ['proxy', true], ['reload', true]]
     content.remove()
   }
   document.head.append(host)
-  document.body.append(overlay)
+  const root = portal ? document.createElement('div') : overlay
+  if (portal) {
+    root.setAttribute('data-document-portal', '')
+    root.style.display = 'contents'
+    root.append(overlay)
+  }
+  document.body.append(root)
   const proxyStyles = source === 'proxy'
     ? Array.from(new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html').querySelectorAll('style')) : []
   for (const style of proxyStyles) document.head.append(style)
@@ -76,7 +86,7 @@ it.each([['proxy', false], ['reload', false], ['proxy', true], ['reload', true]]
     expect(style('.font_arrow').width).toBe('44px')
     expect(style('.font_arrow').height).toBe('44px')
   } finally {
-    dispose(); phone.remove(); host.remove(); overlay.remove()
+    dispose(); phone.remove(); host.remove(); root.remove()
     for (const node of proxyStyles) node.remove()
   }
 })
