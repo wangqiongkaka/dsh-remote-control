@@ -262,7 +262,8 @@ it.each([false, true])('keeps the project icon flex layout after a touch (worktr
   const touch = document.createElement('style')
   // jsdom cannot evaluate hover media queries or latch :hover. Activate the actual touch
   // rules through an equivalent attribute; keep their declarations unchanged.
-  const media = Array.from(sheet()!.sheet!.cssRules).find(rule => rule instanceof CSSMediaRule)
+  const media = Array.from(sheet()!.sheet!.cssRules).find(rule => rule instanceof CSSMediaRule
+    && rule.conditionText === '(hover: none)') as CSSMediaRule
   touch.textContent = Array.from(media!.cssRules)
     .map(rule => rule.cssText.replaceAll(':hover', '[data-hover]')).join('')
   document.head.append(touch)
@@ -576,11 +577,14 @@ it('shares the header with nested navigation in the installed host', () => {
   const frame = document.createElement('div')
   frame.className = 'host_frame'
   frame.innerHTML = '<aside class="host_sidebarCol"><div class="host_root">'
-    + '<div class="host_logoRow"><button class="host_brand">品牌</button><button class="host_toggle">收起</button></div>'
+    + '<div class="host_logoRow"><button class="host_brand"><span class="host_brandIdentity">'
+    + '<span class="host_brandMark">鲸鱼</span><span class="host_brandName"><svg></svg></span></span></button>'
+    + '<button class="host_toggle">收起</button></div>'
     + '<div class="host_newSessionRow"><div data-hp-agents>Agent 运行</div></div>'
     + '<div class="host_scrollRegion"><div class="host_scrollArea"><nav class="host_panelList">'
-    + ['插件', 'Superagent', '自动化任务'].map(label => '<div class="host_panelEntry host_panelEntryWide">'
-      + `<button class="host_panelRow" aria-label="${label}"><svg></svg><span class="host_panelTitle">${label}</span></button>`
+    + ['插件', 'Superagent', '自动化任务', 'Git'].map(label => '<div class="host_panelEntry host_panelEntryWide">'
+      + `<button class="host_panelRow" aria-label="${label}"><svg></svg><span class="host_panelTitle">${label}</span>`
+      + '<span class="host_panelTrailing"></span></button>'
       + '<button class="host_panelUnpin">取消置顶</button></div>').join('')
     + '<div class="host_moreAnchor"><button class="host_panelRow" aria-label="更多" aria-haspopup="menu">'
     + '<svg></svg><span class="host_panelTitle">更多</span></button></div></nav>'
@@ -605,16 +609,32 @@ it('shares the header with nested navigation in the installed host', () => {
     expect(style('.host_panelList').gridRow).toBe('1')
     expect(style('.host_panelList').gridColumn).toBe('2')
     expect(style('.host_panelList').flexDirection).toBe('row')
+    expect(style('.host_panelList').overflowX).toBe('auto')
+    expect(style('.host_brand').containerType).toBe('inline-size')
+    expect(style('.host_brand').height).toBe('40px')
+    expect(style('.host_brand').pointerEvents).toBe('none')
+    expect(style('.host_brandIdentity').pointerEvents).toBe('auto')
+    // jsdom has no layout. Activate the compact container's rules with the host markup.
+    const compact = Array.from(sheet()!.sheet!.cssRules).find(rule => rule instanceof CSSContainerRule
+      && rule.conditionText === '(max-width:175px)') as CSSContainerRule
+    const narrow = document.createElement('style')
+    narrow.textContent = Array.from(compact.cssRules, rule => rule.cssText).join('')
+    frame.append(narrow)
+    expect(style('.host_brandName').display).toBe('none')
+    expect(style('.host_brandMark').display).not.toBe('none')
+    narrow.remove()
+    expect(style('.host_brandName').display).not.toBe('none')
+    expect(style('.host_panelTrailing').position).toBe('absolute')
     expect(style('.host_panelTitle').display).toBe('none')
     expect(style('.host_panelUnpin').display).toBe('none')
     expect(style('.host_panelEntry').getPropertyValue('border-inline')).toBe('0px')
     for (const button of frame.querySelectorAll<HTMLButtonElement>('.host_panelRow')) {
-      expect(getComputedStyle(button).width).toBe('32px')
+      expect(getComputedStyle(button).width).toBe('40px')
       expect(getComputedStyle(button).height).toBe('40px')
       expect(getComputedStyle(button).paddingRight).toBe('0px')
       button.click()
     }
-    expect(picked).toEqual(['插件', 'Superagent', '自动化任务', '更多'])
+    expect(picked).toEqual(['插件', 'Superagent', '自动化任务', 'Git', '更多'])
     dispose()
     expect(style('.host_scrollRegion').display).toBe('flex')
     expect(style('.host_panelTitle').display).not.toBe('none')

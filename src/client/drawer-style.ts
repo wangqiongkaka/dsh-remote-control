@@ -98,29 +98,38 @@ const DRAWER_SELECTION_STYLE = '.hp-menu,.hp-panel{background:var(--dsw-alias-bg
   + `height:${PHONE_HEADER_HEIGHT};padding-top:14px;background:var(--dsw-specific-sidebar-fill);`
   + 'box-shadow:var(--dsh-sidebar-inline-padding,12px) 0 0 var(--dsw-specific-sidebar-fill),'
   + 'calc(-1 * var(--dsh-sidebar-inline-padding,12px)) 0 0 var(--dsw-specific-sidebar-fill)}'
-  + `${DRAWER_HEADER}{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;grid-template-rows:${PHONE_HEADER_HEIGHT} auto minmax(0,1fr) auto;column-gap:8px;overflow-y:hidden}`
+  + `${DRAWER_HEADER}{display:grid;grid-template-columns:minmax(40px,1fr) auto 40px;grid-template-rows:${PHONE_HEADER_HEIGHT} auto minmax(0,1fr) auto;column-gap:8px;overflow-y:hidden}`
   // Paint one full-width sticky header; its subgrid leaves the middle track to panel shortcuts.
   + `${DRAWER_HEADER} > [class*="_logoRow"]{grid-column:1 / -1;grid-row:1;display:grid;grid-template-columns:subgrid;`
-  + 'gap:8px;min-width:0;box-sizing:border-box;padding:14px 0 12px 4px;margin-bottom:0}'
-  + `${DRAWER_HEADER} > [class*="_logoRow"] [class*="_brand"]{grid-column:1}`
-  + `${DRAWER_HEADER} > [class*="_logoRow"] button[class*="_toggle"]{grid-column:3}`
+  + 'gap:8px;min-width:0;box-sizing:border-box;padding:13px 0;margin-bottom:0}'
+  // The wordmark shares the space left by pinned panels. Keep the whale at its natural size.
+  + `${DRAWER_HEADER} > [class*="_logoRow"] > [class*="_brand"]{grid-column:1;container-type:inline-size;height:40px}`
+  // Only the artwork is a New Session target, not the empty stretch before the shortcuts.
+  + `${DRAWER_HEADER} button:has(> [class*="_brandIdentity"]){pointer-events:none}`
+  + `${DRAWER_HEADER} [class*="_brandIdentity"]{pointer-events:auto;height:40px;padding-inline:8px}`
+  + `@container (max-width:175px){${DRAWER_HEADER} [class*="_brandMark"] + [class*="_brandName"]:has(svg){display:none}}`
+  + `${DRAWER_HEADER} > [class*="_logoRow"] button[class*="_toggle"]{grid-column:3;position:relative}`
+  + `${DRAWER_HEADER} > [class*="_logoRow"] button[class*="_toggle"]::before{content:"";position:absolute;left:-4px;width:1px;height:18px;background:var(--dsw-alias-border-l2)}`
   + `${HEADER_BUTTON}{width:40px;height:40px;min-width:40px;min-height:40px;box-sizing:border-box;`
   + 'flex:none;margin:0;padding:0;display:inline-flex;align-items:center;justify-content:center}'
   + `${HEADER_BUTTON} svg{width:18px;height:18px;flex:none}`
   + `${DRAWER_HEADER} [class*="_panelList"]{grid-column:2;grid-row:1;position:sticky;top:0;z-index:4;`
   + `display:flex;flex-direction:row;align-items:center;align-self:start;gap:8px;height:${PHONE_HEADER_HEIGHT};box-sizing:border-box;`
-  + 'padding:14px 0 12px;margin:0;background:var(--dsw-specific-sidebar-fill)}'
+  + 'min-width:0;overflow-x:auto;scrollbar-width:none;padding:13px 0;margin:0;background:var(--dsw-specific-sidebar-fill)}'
   + `${DRAWER_HEADER} [class*="_panelList"] [class*="_panelTitle"]{display:none}`
   // Installed hosts nest navigation and workspaces in two scroll wrappers; keep one drawer scrollport.
   + `${DRAWER_HEADER} > [class*="_scrollRegion"],${DRAWER_HEADER} > [class*="_scrollRegion"] > [class*="_scrollArea"]{display:contents;container-type:normal}`
   + `${DRAWER_HEADER} [class*="_scrollArea"]::before,${DRAWER_HEADER} [class*="_scrollArea"]::after{display:none}`
   + `${DRAWER_HEADER} [class*="_scrollFade"]{display:none}`
   + `${DRAWER_HEADER} > [class*="_newSessionRow"]{grid-column:1 / -1;grid-row:2;min-width:0;margin:0}`
-  // Pin management remains in More; compact entries leave room for all four header shortcuts.
+  // Pin management remains in More. Keep trailing badges out of the icon's centering box.
   + `${DRAWER_HEADER} [class*="_panelEntry"]{flex:none;border-inline:0}`
+  + `${DRAWER_HEADER} [class*="_panelTrailing"]{position:absolute;top:0;right:2px;min-width:0}`
   + `${DRAWER_HEADER} [class*="_panelUnpin"]{display:none}`
-  + `${DRAWER_HEADER}:has(> [class*="_scrollRegion"]) [class*="_panelList"]{gap:4px}`
-  + `${DRAWER_HEADER}:has(> [class*="_scrollRegion"]) button[class*="_panelRow"]{width:32px;min-width:32px;border-inline:0}`
+  // The tablet drawer is capped at 320px. Fit five buttons there and on the narrowest phones.
+  + `@media (max-width:343px),(min-width:721px){${DRAWER_HEADER} [class*="_panelList"]{gap:2px}}`
+  + `${DRAWER_HEADER} button[class*="_panelRow"]{border-inline:0;color:var(--dsw-alias-label-secondary)}`
+  + `${DRAWER_HEADER} button[class*="_panelRow"]:is([aria-current="page"],[aria-expanded="true"],:active){color:var(--dsw-alias-label-primary)}`
   + `${DRAWER_HEADER} [class*="_settingsArea"] [class*="_triggerRow"]{display:flex;align-items:center;gap:8px;`
   + 'width:100%;min-height:44px;box-sizing:border-box;margin:0}'
   // Touch hover can latch after the account menu opens.
