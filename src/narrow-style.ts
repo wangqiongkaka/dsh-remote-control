@@ -112,8 +112,10 @@ const HERO_SUMMARY_STYLE = `${HERO_ROW}:not([data-remote-control-hero-open]){dis
   + 'box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s}'
   + `${SHEET_SWITCH}:checked{background:#4D6BFE}${SHEET_SWITCH}:checked::after{transform:translateX(18px)}`
 
-/** Keep the host's centered stack, but allow scrolling from the top when the keyboard leaves too little room. */
+/** Keep the stack scrollable from the top when it outgrows the visible area. */
 export const PHONE_HERO_COMPOSER_STYLE = `${HERO} [data-conversation-scroll]{justify-content:safe center}`
+  + `html[data-dsh-remote-keyboard] ${HERO} [data-conversation-scroll]{justify-content:safe flex-end}`
+  + `html[data-dsh-remote-keyboard] ${HERO} [class*="_composerHero"]{padding-bottom:0}`
   // The New Session row keeps one line on a phone: ui-forge stacks its branch chip over the
   // worktree checkbox below 600px, and that pair plus the two leading chips overruns the row.
   // Undo the stack, then buy the ~45px it needs from the row's own padding and the chips' inner

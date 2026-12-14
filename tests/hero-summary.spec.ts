@@ -162,23 +162,44 @@ it('restores the host controls when rotating past phone width and reattaches onc
   } finally { vi.unstubAllGlobals() }
 })
 
+// jsdom does not apply media queries; activate only the built phone rules.
+function activatePhoneStyles(source: 'proxy' | 'client') {
+  if (source === 'client') dispose = applyDrawerSelection()
+  else {
+    const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
+    document.head.append(...doc.querySelectorAll('style'))
+  }
+  const phone = document.createElement('style')
+  phone.textContent = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
+    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)')
+    .flatMap(rule => Array.from(rule.cssRules, child => child.cssText)).join('')
+  document.head.append(phone)
+}
+
+it.each(['proxy', 'client'] as const)('aligns the new session with the keyboard only while it is open (%s)', source => {
+  const { frame } = mount({ wrapped: true })
+  const host = document.createElement('style')
+  host.textContent = '.ConversationRoot_composerHero_x{padding-bottom:32px}'
+  document.head.append(host)
+  activatePhoneStyles(source)
+  const layout = () => [
+    getComputedStyle(frame.querySelector('[data-conversation-scroll]')!).justifyContent,
+    getComputedStyle(frame.querySelector('[class*="_composerHero"]')!).paddingBottom,
+  ]
+  expect(layout()).toEqual(['safe center', '32px'])
+  document.documentElement.setAttribute('data-dsh-remote-keyboard', '')
+  try {
+    expect(layout()).toEqual(['safe flex-end', '0px'])
+  } finally { document.documentElement.removeAttribute('data-dsh-remote-keyboard') }
+  expect(layout()).toEqual(['safe center', '32px'])
+})
+
 it.each([false, true])('hides only a managed row and opens the sheet (slot wrappers: %s)', (wrapped) => {
   // The host positions the non-scrolling conversation body, not the centered composer.
   const host = document.createElement('style')
   host.textContent = '[data-conversation-content]{position:relative}'
   document.head.append(host)
-  const doc = new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
-  for (const node of doc.querySelectorAll('style')) {
-    const style = document.createElement('style')
-    style.textContent = node.textContent
-    document.head.append(style)
-  }
-  // jsdom does not apply media queries; activate only the built phone rules.
-  const phone = document.createElement('style')
-  phone.textContent = Array.from(document.styleSheets).flatMap(sheet => Array.from(sheet.cssRules))
-    .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)')
-    .flatMap(rule => Array.from(rule.cssRules).map(child => child.cssText)).join('')
-  document.head.append(phone)
+  activatePhoneStyles('proxy')
   const { frame, row, capsule } = mount({ wrapped })
   // Proxy styles alone (no script): the one-line row stays.
   expect(getComputedStyle(row).display).not.toBe('none')
