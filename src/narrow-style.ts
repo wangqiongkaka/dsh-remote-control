@@ -50,10 +50,12 @@ export const PHONE_NATIVE_DRAWER_STYLE = `${FRAME}[data-sidebar-drawer] [class*=
 export const PHONE_SIDEBAR_TOOLTIP_STYLE = '[class*="_sidebarCol"] [class*="_logoRow"] [role="tooltip"],'
   + 'body:has([class*="_sidebarCol"] [data-sidebar-toggle][data-modal-autofocus]) > [role="tooltip"][data-has-shortcut]{display:none !important}'
 
-/** Keep the home-indicator clearance inside the phone scrollport so no fixed strip clips its rows. */
-export const PHONE_DRAWER_BOTTOM_STYLE = `${DRAWER}{height:calc(var(--dsh-remote-keyboard-height,100dvh) - var(--dsh-remote-top-clearance)) !important}`
+/** Keep the safe area inside the scrollport and the hidden collapse buttons mounted for swipes. */
+export const PHONE_DRAWER_STYLE = `${DRAWER}{height:calc(var(--dsh-remote-keyboard-height,100dvh) - var(--dsh-remote-top-clearance)) !important}`
   + `${FRAME}:not([data-sidebar-collapsed]) [class*="_sidebarCol"] [class*="_root"]:has(> [class*="_logoRow"]){width:100% !important;`
   + 'padding-bottom:var(--dsh-remote-bottom-clearance) !important}'
+  + `${FRAME} [class*="_sidebarCol"] [class*="_logoRow"] button:is([data-sidebar-toggle],[class*="_toggle"]),`
+  + `${FRAME} [data-sidebar-right-panel] [data-sidebar-right-toggle]{display:none !important}`
 
 /** The shell's slow duration and in-out curve, which the right panel slides on. */
 export const SLOW = 'var(--ds-transition-duration-slow,.3s)'
@@ -248,6 +250,24 @@ export const PHONE_PLUGIN_STYLE = `html ${PLUGINS}{--plugin-page-inset:12px !imp
   + 'max-height:min(400px,calc(var(--dsh-remote-keyboard-height,100dvh) - var(--dsh-remote-top-clearance,0px) - var(--dsh-remote-bottom-clearance,8px) - 24px));overflow-y:auto;overscroll-behavior-y:contain}'
   + `${PLUGIN_REGISTRY} [class*="_registryOption"]{box-sizing:border-box;min-height:44px}`
   + `${PLUGIN_REGISTRY} [class*="_registryCustomField"]{min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}`
+
+const REVIEW_LIST = '[data-forge-review-list]'
+
+/** The host scrolls only the list body, so the title and search already stay in view. */
+export const PHONE_REVIEW_PAGE_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_mainPanel"][data-global-panel]:has([data-forge-review-page]){padding-top:0 !important}`
+  + `[data-forge-review-page] ${REVIEW_LIST}{padding-top:0 !important}`
+  + `${REVIEW_LIST} > [class*="_listHeader"]{box-sizing:border-box;flex:none;height:${PHONE_HEADER_HEIGHT};padding:0 16px;gap:4px}`
+  + `${REVIEW_LIST} [class*="_listHeader"] h2{font-size:17px;line-height:24px}`
+  + `${REVIEW_LIST} [class*="_listHeader"] button{width:44px;height:44px;border-radius:50%}`
+  + `${REVIEW_LIST} > [class*="_search"]{padding:0 16px 12px}`
+  + `${REVIEW_LIST} > [class*="_search"] > span{height:44px;padding-inline:12px;gap:8px}`
+  + `${REVIEW_LIST} > [class*="_search"] input:placeholder-shown{text-overflow:ellipsis}`
+  + `${REVIEW_LIST} > [class*="_listBody"]{padding-bottom:24px;scrollbar-width:none;scrollbar-gutter:auto;overscroll-behavior-y:contain}`
+  + `${REVIEW_LIST} [data-forge-review-section] > button{font-size:15px;min-height:44px}`
+  + `${REVIEW_LIST} [data-forge-review-section] > p{font-size:14px;line-height:21px}`
+  + `${REVIEW_LIST} :is([data-forge-review-item],[class*="_openUrl"]){box-sizing:border-box;min-height:44px;font-size:14px}`
+  + `${REVIEW_LIST} [data-forge-review-failure]{margin-inline:8px;padding:12px;gap:8px;overflow-wrap:anywhere;font-size:14px;line-height:21px}`
+  + `${REVIEW_LIST} [role="status"] button{min-height:44px;font-size:14px}`
 
 const TASK_PAGE = '[data-testid="task-manager-page"]'
 const RECOMMENDATIONS = `${TASK_PAGE} [data-testid="schedule-recommendations"]`
@@ -469,6 +489,7 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + PHONE_HERO_COMPOSER_STYLE
   + PHONE_SETTINGS_STYLE
   + PHONE_PLUGIN_STYLE
+  + PHONE_REVIEW_PAGE_STYLE
   + PHONE_TASK_PAGE_STYLE
   + PHONE_SUPERAGENT_STYLE
   // Only the conversation scrollport moves. At its ends, stop a pull from panning the page and
@@ -635,5 +656,5 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   // sidebar content inline at the column's track width, which the full column overrides.
   + '@media (max-width: 720px){'
   + `${DRAWER}{width:100vw}`
-  + PHONE_DRAWER_BOTTOM_STYLE
+  + PHONE_DRAWER_STYLE
   + '}</style>'

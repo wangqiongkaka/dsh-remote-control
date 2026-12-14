@@ -24,7 +24,7 @@
  * styling); this module only owns the sheet.
  */
 
-import { PHONE_CONVERSATION_HEADER_STYLE, PHONE_HEADER_HEIGHT, PHONE_INSPECTOR_STYLE, PHONE_NATIVE_DRAWER_STYLE, PHONE_DRAWER_BOTTOM_STYLE, PHONE_HERO_COMPOSER_STYLE, PHONE_PLUGIN_STYLE, PHONE_SAFE_AREA_STYLE, PHONE_SIDEBAR_TOOLTIP_STYLE, PHONE_SETTINGS_STYLE, PHONE_SUPERAGENT_STYLE, PHONE_TASK_PAGE_STYLE } from '../narrow-style.ts'
+import { PHONE_CONVERSATION_HEADER_STYLE, PHONE_HEADER_HEIGHT, PHONE_INSPECTOR_STYLE, PHONE_NATIVE_DRAWER_STYLE, PHONE_DRAWER_STYLE, PHONE_HERO_COMPOSER_STYLE, PHONE_PLUGIN_STYLE, PHONE_REVIEW_PAGE_STYLE, PHONE_SAFE_AREA_STYLE, PHONE_SIDEBAR_TOOLTIP_STYLE, PHONE_SETTINGS_STYLE, PHONE_SUPERAGENT_STYLE, PHONE_TASK_PAGE_STYLE } from '../narrow-style.ts'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneViewport } from '../phone-document.ts'
 import { followSettingsSheet } from './settings-sheet.ts'
 import { followHeroSummary } from './hero-summary.ts'
@@ -207,15 +207,14 @@ const DRAWER_SELECTION_STYLE = '.hp-menu,.hp-panel{background:var(--dsw-alias-bg
   // As specific as the card gap above, so they win over it by coming later.
   + `${CARD}[data-git-worktree-child]{margin-top:-4px !important;border-top:0;border-radius:0 !important}`
   + `${CARD}[data-git-worktree-last]{border-bottom:.5px solid var(--dsw-alias-border-l3);border-radius:0 0 16px 16px !important}`
-  // At phone width the drawer is the whole screen: rows grow to thumb size, and so does the logo
-  // row's collapse control, which is the drawer's only way back there.
   + '@media (max-width: 1023px){' + PHONE_SAFE_AREA_STYLE + PHONE_INSPECTOR_STYLE + PHONE_NATIVE_DRAWER_STYLE + '}'
   + '@media (max-width: 720px){'
-  + PHONE_DRAWER_BOTTOM_STYLE
+  + PHONE_DRAWER_STYLE
   + PHONE_CONVERSATION_HEADER_STYLE
   + PHONE_HERO_COMPOSER_STYLE
   + PHONE_SETTINGS_STYLE
   + PHONE_PLUGIN_STYLE
+  + PHONE_REVIEW_PAGE_STYLE
   + PHONE_TASK_PAGE_STYLE
   + PHONE_SUPERAGENT_STYLE
   // Client reloads do not replace the proxy HTML; keep live composer layout in this sheet.
@@ -250,7 +249,7 @@ const DRAWER_SELECTION_STYLE = '.hp-menu,.hp-panel{background:var(--dsw-alias-bg
   + '[class*="_projectRow"]{height:44px !important}'
   + '[class*="_sessionRow"]{height:40px !important}'
   + '[class*="_sessionOverflowButton"]{height:36px !important}'
-  + '[class*="_logoRow"] button[class*="_toggle"]{width:40px !important;height:40px !important}'
+  + `${DRAWER_HEADER}{grid-template-columns:minmax(40px,1fr) auto}`
   + `${CARD}{padding:2px;border-radius:14px}`
   + `${CARD} + [class*="_groupSection"]{margin-top:6px !important}`
   + `${CARD}[data-git-worktree-child]{margin-top:-2px !important}`
