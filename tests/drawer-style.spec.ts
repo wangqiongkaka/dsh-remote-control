@@ -19,6 +19,38 @@ it('keeps the blank composer with the headline after a client-only reload', () =
   } finally { dispose() }
 })
 
+it.each(['proxy', 'client'])('shows session tools in place of the phone sidebar launchers (%s)', source => {
+  const dispose = source === 'client' ? applyDrawerSelection() : undefined
+  const doc = source === 'client' ? document : new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
+  const style = document.createElement('style')
+  style.textContent = Array.from(doc.querySelectorAll('style'), node => node.textContent).join('')
+  const frame = document.createElement('div')
+  frame.className = 'app_frame'
+  frame.innerHTML = '<aside class="app_sidebarCol"><button data-sidebar-toggle></button></aside>'
+    + '<header data-window-drag><div data-conversation-header-leading></div>'
+    + '<div class="ui_titleRow"><div class="ui_titleCluster"><nav class="ui_crumbs"></nav>'
+    + '<div class="ui_headerActions"></div></div><div class="ui_headerUtilities"><button></button></div>'
+    + '<div data-conversation-header-corner><button data-sidebar-right-expand></button></div></div></header>'
+  document.head.append(style)
+  document.body.append(frame)
+  try {
+    const css = (selector: string) => getComputedStyle(frame.querySelector(selector)!)
+    const launchers = () => ['[data-conversation-header-leading]', '[data-conversation-header-corner]']
+      .map(selector => css(selector).display)
+    expect(launchers()).toEqual(['block', 'block'])
+    // A client reload can still have the old proxy rule hiding utilities.
+    style.textContent = (source === 'client' ? '.ui_headerUtilities{display:none !important}' : '')
+      + Array.from(style.sheet!.cssRules)
+        .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)')
+        .flatMap(rule => Array.from(rule.cssRules, child => child.cssText)).join('')
+    expect(launchers()).toEqual(['none', 'none'])
+    expect(css('.ui_headerActions').display).not.toBe('none')
+    expect(css('.ui_headerUtilities').display).toBe('flex')
+    expect(css('.ui_titleRow').overflowX).toBe('auto')
+    expect(css('[data-sidebar-toggle]').display).not.toBe('none')
+  } finally { style.remove(); frame.remove(); dispose?.() }
+})
+
 it.each(['proxy', 'client'])('hides only the inspector launcher in phone mode (%s)', source => {
   const dispose = source === 'client' ? applyDrawerSelection() : undefined
   const doc = source === 'client' ? document : new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')

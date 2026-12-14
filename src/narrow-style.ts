@@ -21,6 +21,19 @@ const DRAWER = `${FRAME}[data-rightbar-collapsed] [class*="_sidebarCol"],${FRAME
 
 export const PHONE_INSPECTOR_STYLE = '[data-slot="shell.overlay"] [data-plugin="@deepseek-ai/dsh-experimental-inspector"] button[class*="_launcher"]{display:none !important}'
 
+const HEADER = `${FRAME} header[data-window-drag]:has([data-conversation-header-leading])`
+
+// Keep the right launcher mounted for sidebar swipes. Only the title row scrolls when tools overflow.
+export const PHONE_CONVERSATION_HEADER_STYLE = `${HEADER}{padding-inline:8px}`
+  + `${HEADER} [class*="_tabs"]{padding-left:8px}`
+  + `${HEADER} :is([data-conversation-header-leading],[data-conversation-header-corner]){display:none}`
+  + `${HEADER} [class*="_titleRow"]{padding-inline-start:0;gap:4px;overflow-x:auto;scrollbar-width:none}`
+  + `${HEADER} [class*="_titleCluster"]{display:contents}`
+  + `${HEADER} [class*="_crumbs"]{flex:1 0 88px}`
+  + `${HEADER} :is([class*="_headerActions"],[class*="_headerUtilities"]){gap:4px;margin-left:0}`
+  + `${HEADER} [class*="_headerUtilities"]:not(:empty){display:flex !important}`
+  + `${HEADER} :is([class*="_headerActions"],[class*="_headerUtilities"]) button{min-width:36px;min-height:36px}`
+
 /** Native drawers added in 0.2.2 bring inline widths and a second mask; keep one mobile drawer owner. */
 export const PHONE_NATIVE_DRAWER_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_sidebarCol"]{width:min(84vw,320px) !important}`
   + `${FRAME}[data-sidebar-drawer] [data-sidebar-mask]{display:none !important}`
@@ -452,6 +465,7 @@ export const PHONE_SAFE_AREA_STYLE = 'html{--dsh-remote-bottom-clearance:max(8px
 export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + '@media (max-width: 720px){'
   + PHONE_SIDEBAR_TOOLTIP_STYLE
+  + PHONE_CONVERSATION_HEADER_STYLE
   + PHONE_HERO_COMPOSER_STYLE
   + PHONE_SETTINGS_STYLE
   + PHONE_PLUGIN_STYLE
@@ -465,10 +479,6 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + `${SHELL_DOC} body{--dsw-alias-bg-base:var(--dsw-specific-sidebar-fill) !important;background:var(--dsw-alias-bg-base) !important}`
   // iOS zooms the whole page when a focused field is under 16px.
   + 'input,textarea,select,[contenteditable="true"]{font-size:16px !important}'
-  // The session utilities are desktop actions; keep the separate sidebar corner control.
-  + `${FRAME} header[data-window-drag] [class*="_headerUtilities"]{display:none !important}`
-  // Keep session actions beside the sidebar corner control instead of leaving a wide empty gap.
-  + `${FRAME} header[data-window-drag] [class*="_headerActions"]{margin-left:auto}`
   // The placeholder is not an editable element, so it keeps the 15px chat size beside a 16px
   // draft; match them so the hint reads at the size of the text that replaces it.
   + '[data-composer-card] [class*="_placeholder"]{font-size:16px !important}'
@@ -591,9 +601,7 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + '}'
   + '@media (max-width: 1023px){' + PHONE_SAFE_AREA_STYLE + PHONE_INSPECTOR_STYLE + '}</style>'
   // The shell keeps a 56px icon rail whenever it is not a desktop window (AppFrame's collapsedWidth),
-  // which a phone cannot spare: the closed sidebar takes no track at all, and the header control in
-  // `conversation.header.leading` opens it. The rule stays off frames that give the right panel a
-  // track, where the shell's own three-track geometry still applies.
+  // which a phone cannot spare. Keep the shell's three-track geometry while the right panel is open.
   + '<style data-dsh-remote-control-drawer>'
   + '@media (max-width: 1023px){'
   + PHONE_NATIVE_DRAWER_STYLE

@@ -204,13 +204,6 @@ it('hides the phone chat scrollbar without reserving its gutter', () => {
   expect(out).toContain(`${chat}::-webkit-scrollbar{display:none}`)
 })
 
-it('hides the session header utilities on phones while leaving the corner control', () => {
-  const phone = phoneDocument('<head></head>')
-  const frame = '[class*="_frame"]:has([class*="_sidebarCol"])'
-  expect(phone).toContain(`${frame} header[data-window-drag] [class*="_headerUtilities"]{display:none !important}`)
-  expect(phone).not.toContain('[data-conversation-header-corner]{display:none')
-})
-
 it('keeps Harness settings readable on phones and leaves their layout to the Harness plugin', () => {
   const phone = phoneDocument('<head></head>').split('<style data-dsh-remote-control-drawer>')[0]
   const settings = '[data-shortcut-modal="settings"]'
@@ -221,12 +214,6 @@ it('keeps Harness settings readable on phones and leaves their layout to the Har
   expect(phone).not.toContain('.hp-set-row:has(.hp-switch)')
   expect(phone).not.toContain('.hp-set-number')
   expect(phone).not.toContain(`${settings} .hp-set-control .hp-delegate-harness`)
-})
-
-it('keeps the phone session actions beside the right sidebar control', () => {
-  const phone = phoneDocument('<head></head>')
-  const frame = '[class*="_frame"]:has([class*="_sidebarCol"])'
-  expect(phone).toContain(`${frame} header[data-window-drag] [class*="_headerActions"]{margin-left:auto}`)
 })
 
 it('appends the resize hint to the viewport meta the app already declares', () => {

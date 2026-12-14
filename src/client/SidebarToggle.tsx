@@ -35,11 +35,7 @@ export function proxiedFrame(): boolean {
   return document.querySelector('style[data-dsh-remote-control]') !== null
 }
 
-/**
- * Show the sidebar control only on a narrow frame that came through the remote proxy: there the
- * patch layer removed the rail, and this is the one way back to the panel. A local narrow window
- * keeps the shell's own rail and toggle.
- */
+/** Narrow remote frames have no rail. Phones hide this toggle and open the drawer by swiping. */
 export function SidebarToggle(props: SidebarToggleProps): React.JSX.Element | null {
   const narrow = useNarrow()
   if (!narrow || !proxiedFrame()) return null
