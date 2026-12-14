@@ -8,16 +8,38 @@ function sheet(): HTMLStyleElement | null {
   return document.head.querySelector(`style[${DRAWER_STYLE_ATTRIBUTE}]`)
 }
 
-it('also docks the blank composer after a client-only reload', () => {
+it('keeps the blank composer with the headline after a client-only reload', () => {
   const dispose = applyDrawerSelection()
   try {
     const phone = Array.from(sheet()!.sheet!.cssRules).find(rule => rule instanceof CSSMediaRule
       && rule.conditionText === '(max-width: 720px)') as CSSMediaRule
     const rules = Array.from(phone.cssRules).map(rule => rule.cssText).join('')
-    expect(rules).toContain('[data-conversation-scroll] > [data-composer-seat]')
-    expect(rules).toContain('inset: 0')
+    expect(rules).not.toContain('[data-conversation-scroll] > [data-composer-seat]')
     expect(rules).toContain('min-height: 36px !important')
   } finally { dispose() }
+})
+
+it.each(['proxy', 'client'])('hides only the inspector launcher in phone mode (%s)', source => {
+  const dispose = source === 'client' ? applyDrawerSelection() : undefined
+  const doc = source === 'client' ? document : new DOMParser().parseFromString(phoneDocument('<head></head>'), 'text/html')
+  const style = document.createElement('style')
+  style.textContent = Array.from(doc.querySelectorAll('style'), node => node.textContent).join('')
+  const overlay = document.createElement('div')
+  overlay.dataset.slot = 'shell.overlay'
+  overlay.innerHTML = '<div data-slot-item data-plugin="@deepseek-ai/dsh-experimental-inspector">'
+    + '<button class="x_launcher"></button><button class="x_close"></button></div>'
+    + '<div data-slot-item data-plugin="other"><button class="x_launcher"></button></div>'
+  document.head.append(style)
+  document.body.append(overlay)
+  try {
+    const visible = () => Array.from(overlay.querySelectorAll('button'), button => getComputedStyle(button).display !== 'none')
+    expect(visible()).toEqual([true, true, true])
+    // Activate the phone breakpoint in jsdom.
+    style.textContent = Array.from(style.sheet!.cssRules)
+      .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 1023px)')
+      .flatMap(rule => Array.from(rule.cssRules, child => child.cssText)).join('')
+    expect(visible()).toEqual([false, true, true])
+  } finally { style.remove(); overlay.remove(); dispose?.() }
 })
 
 afterEach(() => { sheet()?.remove() })
