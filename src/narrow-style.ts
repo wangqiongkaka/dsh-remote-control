@@ -66,13 +66,15 @@ const SLIDE = `transform ${SLOW} ${EASE}`
 const CHAT_SCROLL = `${FRAME} [data-phase="active"] > [data-conversation-content] > [data-conversation-scroll]:not(:has([data-conversation-composer-overlay]))`
 
 // The conversation.content factory and hero.frame slot can each add display:contents anchors.
-export const HERO = `${FRAME} [data-phase="hero"] [data-conversation-content]:not([data-conversation-variant="embedded"])`
+const HERO = `${FRAME} [data-phase="hero"] [data-conversation-content]:not([data-conversation-variant="embedded"])`
+const REVIEW_HERO = '[data-forge-review-conversation] [data-content-phase="hero"]'
+export const SUMMARY_HERO = `:is(${HERO},${REVIEW_HERO})`
 
 // The summary capsule and settings sheet (client/hero-summary.ts). Every rule hangs on the marks
 // that script sets, so without it the row keeps the one-line layout above.
-const HERO_ROW = `${HERO} [class*="_heroWorkspaceRow"][data-remote-control-hero-row]`
+const HERO_ROW = `${SUMMARY_HERO} [class*="_heroWorkspaceRow"][data-remote-control-hero-row]`
 const SHEET = `${HERO_ROW}[data-remote-control-hero-open]`
-const CAPSULE = `${HERO} [data-remote-control-hero-summary]`
+const CAPSULE = `${SUMMARY_HERO} [data-remote-control-hero-summary]`
 const SHEET_PROJECT = `${SHEET} > button[class*="_workspace"]`
 // The preset seat sits in a display:contents slot anchor, so it is no child of the row.
 const SHEET_PRESET = `${SHEET} [class*="_menuAnchor"] > button[class*="_seat"]`
@@ -253,6 +255,7 @@ export const PHONE_PLUGIN_STYLE = `html ${PLUGINS}{--plugin-page-inset:12px !imp
   + `${PLUGIN_REGISTRY} [class*="_registryCustomField"]{min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}`
 
 const REVIEW_LIST = '[data-forge-review-list]'
+const REVIEW_DETAIL = '[data-forge-review-page] [data-forge-review-detail]'
 
 /** The host scrolls only the list body, so the title and search already stay in view. */
 export const PHONE_REVIEW_PAGE_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_mainPanel"][data-global-panel]:has([data-forge-review-page]){padding-top:0 !important}`
@@ -269,6 +272,32 @@ export const PHONE_REVIEW_PAGE_STYLE = `${FRAME}[data-sidebar-drawer] [class*="_
   + `${REVIEW_LIST} :is([data-forge-review-item],[class*="_openUrl"]){box-sizing:border-box;min-height:44px;font-size:14px}`
   + `${REVIEW_LIST} [data-forge-review-failure]{margin-inline:8px;padding:12px;gap:8px;overflow-wrap:anywhere;font-size:14px;line-height:21px}`
   + `${REVIEW_LIST} [role="status"] button{min-height:44px;font-size:14px}`
+  + `${REVIEW_DETAIL} > [class*="_detailHeader"]{padding:4px 8px 0}`
+  + `${REVIEW_DETAIL} [class*="_detailBar"]{gap:6px}`
+  + `${REVIEW_DETAIL} [class*="_headerActions"]{gap:0}`
+  + `${REVIEW_DETAIL} [data-folded] a[class*="_repository"]{flex-basis:44px}`
+  + `${REVIEW_DETAIL} [class*="_labelsSlot"]:empty{display:none}`
+  + `${REVIEW_DETAIL} [class*="_detailBar"] [class*="_iconButton"],${REVIEW_DETAIL} [data-forge-review-status-toggle]{min-width:44px;min-height:44px}`
+  + `${REVIEW_DETAIL} [data-forge-review-status-toggle]{border:0}`
+  + `${REVIEW_DETAIL} [class*="_tabRow"]{margin-top:0;padding-left:4px}`
+  + `${REVIEW_DETAIL} [class*="_tabRow"] [role="tab"]{flex:none;min-height:44px;padding-inline:5px;gap:4px;white-space:nowrap}`
+  + `${REVIEW_DETAIL} [class*="_chat"]:has(> [class*="_chatBar"]){overflow-y:auto}`
+  + `${REVIEW_DETAIL} [data-forge-review-conversation]{min-height:148px}`
+  + `${REVIEW_DETAIL} [class*="_chatBar"]{flex:none;flex-wrap:nowrap;padding:8px 16px;gap:12px;`
+  + 'overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-padding-inline:16px;scroll-snap-type:x proximity;'
+  + 'mask-image:linear-gradient(to right,transparent,#000 12px,#000 calc(100% - 12px),transparent)}'
+  + `${REVIEW_DETAIL} :is([class*="_chatPrompts"],[class*="_chatActions"]){flex:none;flex-wrap:nowrap}`
+  + `${REVIEW_DETAIL} [class*="_chatActions"]{margin-left:auto}`
+  + `${REVIEW_DETAIL} [class*="_chatBar"] button{flex:none;min-height:44px;padding-inline:8px;border-radius:var(--dsw-radius-md);font-size:13px;white-space:nowrap;scroll-snap-align:start}`
+  // WebKit otherwise counts the space before an empty quote body as overflow and ellipsizes the PR number.
+  + '[data-forge-review-conversation] [data-composer-quote] [data-quote-preview-text]:has(> [class*="_inlineBody"]:empty){white-space:pre}'
+  + `${REVIEW_HERO} [data-conversation-scroll]{justify-content:safe center}`
+  // The empty chat has only the composer seat. Start at its bottom and let tall greetings scroll up.
+  + `html[data-dsh-remote-keyboard] ${REVIEW_HERO} [data-conversation-scroll]{flex-direction:column-reverse;justify-content:flex-start}`
+  + `${REVIEW_HERO} [class*="_composerHero"]{padding-bottom:0}`
+  // The embedded card's width cap adds another 8px to the host's 8px side padding.
+  + `${REVIEW_HERO} :is([data-remote-control-hero-summary],[data-remote-control-hero-row]){--dsh-composer-side-clearance:16px}`
+  + `${REVIEW_HERO} [class*="_headline"]{font-size:20px;line-height:26px;row-gap:6px;text-align:center;overflow-wrap:anywhere;text-wrap:balance}`
 
 const TASK_PAGE = '[data-testid="task-manager-page"]'
 const RECOMMENDATIONS = `${TASK_PAGE} [data-testid="schedule-recommendations"]`

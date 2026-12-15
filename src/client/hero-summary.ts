@@ -7,13 +7,13 @@
  * entry still opens the host's own picker. Without this script the row keeps its one-line layout.
  */
 
-import { HERO } from '../narrow-style.ts'
+import { SUMMARY_HERO } from '../narrow-style.ts'
 
 export const HERO_ROW_ATTRIBUTE = 'data-remote-control-hero-row'
 export const HERO_OPEN_ATTRIBUTE = 'data-remote-control-hero-open'
 export const HERO_SUMMARY_ATTRIBUTE = 'data-remote-control-hero-summary'
 
-const ROW = `${HERO} [class*="_composerHero"] > [class*="_heroWorkspaceRow"]`
+const ROW = `${SUMMARY_HERO} [class*="_composerHero"] > [class*="_heroWorkspaceRow"]`
 /** Portaled host popups the sheet's controls open; a tap inside one belongs to the sheet. */
 const POPUP = '[role="menu"],[role="listbox"],[role="dialog"],[role="tooltip"],[data-anchor-side]'
 const SVG = 'http://www.w3.org/2000/svg'

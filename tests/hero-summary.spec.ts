@@ -137,11 +137,30 @@ it('removes the capsule with the row, and restores the row when disposed', async
   expect(second.row.hasAttribute('role')).toBe(false)
 })
 
-it('leaves embedded conversations alone', () => {
+it('leaves other embedded conversations alone', () => {
   const { frame, capsule } = mount({ wrapped: true })
   frame.querySelector('[data-conversation-content]')!.setAttribute('data-conversation-variant', 'embedded')
   dispose = applyDrawerSelection()
   expect(capsule()).toBeNull()
+})
+
+it.each(['proxy', 'client'] as const)('shares the new session capsule and sheet with review chat (%s)', source => {
+  const { frame, row, capsule } = mount({ wrapped: true })
+  const review = frame.querySelector('[data-phase]')!
+  review.removeAttribute('data-phase')
+  review.setAttribute('data-forge-review-conversation', 'review')
+  review.querySelector('[data-conversation-content]')!.setAttribute('data-conversation-variant', 'embedded')
+  activatePhoneStyles(source)
+  if (source === 'proxy') dispose = applyDrawerSelection()
+  expect(capsule()?.getAttribute('aria-label')).toBe('新会话设置：dsh-remote-control · main · 标准模式')
+  expect(getComputedStyle(capsule()!).height).toBe('48px')
+  expect(getComputedStyle(capsule()!).getPropertyValue('--dsh-composer-side-clearance')).toBe('16px')
+  expect(getComputedStyle(row).display).toBe('none')
+  capsule()!.click()
+  expect(getComputedStyle(row).bottom).toBe('0px')
+  expect(getComputedStyle(row.querySelector('input')!).width).toBe('44px')
+  row.querySelector('input')!.click()
+  expect(capsule()!.textContent).toContain('· 新建工作树')
 })
 
 it('restores the host controls when rotating past phone width and reattaches once on return', () => {
