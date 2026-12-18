@@ -625,7 +625,8 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + `${CHAT_SCROLL}{overscroll-behavior-y:none;scrollbar-width:none;scrollbar-gutter:auto}`
   + `${CHAT_SCROLL}::-webkit-scrollbar{display:none}`
   + `${CHAT_SCROLL}::after{content:"";flex:none;height:var(--dsh-composer-height,0px)}`
-  + `${HISTORY} > button{position:relative;min-height:44px}`
+  + `${HISTORY} > button{position:relative;min-height:44px;align-items:center;border-block:6px solid transparent;background-clip:padding-box;`
+  + 'border-radius:var(--dsw-radius-sm,8px) / calc(var(--dsw-radius-sm,8px) + 6px)}'
   + `${HISTORY} > button:enabled::before{content:"";position:absolute;inset-inline-start:-22px;top:calc(50% - 7px);width:14px;height:14px;border-radius:50%;`
   + 'background:conic-gradient(currentColor calc(var(--dsh-pull-progress,0)*1turn),transparent 0);mask:radial-gradient(circle,transparent 4px,#000 5px)}'
   + `${HISTORY}[data-chat-history="loading"] > button::before{--dsh-pull-progress:.75}`

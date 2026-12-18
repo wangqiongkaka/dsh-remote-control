@@ -54,6 +54,13 @@ it('slides the phone drawer in and out like the right panel', () => {
   expect(drawer).not.toContain('box-shadow:0 0 0 100vmax')
 })
 
+it('centers history labels on a compact fill while retaining the 44px phone target', () => {
+  const out = phoneDocument('<head></head>')
+  const history = '[data-chat-flow] > :is([data-chat-history],[class*="_older"]) > button'
+  expect(out).toContain(`${history}{position:relative;min-height:44px;align-items:center;`
+    + 'border-block:6px solid transparent;background-clip:padding-box;')
+})
+
 it('keeps the active phone composer at the bottom while the chat scrolls without a keyboard', () => {
   const out = phoneDocument('<head></head>')
   const chat = '[class*="_frame"]:has([class*="_sidebarCol"]) [data-phase="active"] > '
