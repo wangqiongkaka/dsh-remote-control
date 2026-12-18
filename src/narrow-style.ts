@@ -62,6 +62,9 @@ export const SLOW = 'var(--ds-transition-duration-slow,.3s)'
 export const EASE = 'var(--ds-ease-in-out,cubic-bezier(.4,0,.2,1))'
 const SLIDE = `transform ${SLOW} ${EASE}`
 
+export const CHAT_HISTORY = ':is([data-chat-history],[class*="_older"])'
+const HISTORY = `[data-chat-flow] > ${CHAT_HISTORY}`
+
 /** The main chat scroller; other views own their composer overlay positioning. */
 const CHAT_SCROLL = `${FRAME} [data-phase="active"] > [data-conversation-content] > [data-conversation-scroll]:not(:has([data-conversation-composer-overlay]))`
 
@@ -622,6 +625,12 @@ export const NARROW_SCREEN_STYLE = '<style data-dsh-remote-control>'
   + `${CHAT_SCROLL}{overscroll-behavior-y:none;scrollbar-width:none;scrollbar-gutter:auto}`
   + `${CHAT_SCROLL}::-webkit-scrollbar{display:none}`
   + `${CHAT_SCROLL}::after{content:"";flex:none;height:var(--dsh-composer-height,0px)}`
+  + `${HISTORY} > button{position:relative;min-height:44px}`
+  + `${HISTORY} > button:enabled::before{content:"";position:absolute;inset-inline-start:-22px;top:calc(50% - 7px);width:14px;height:14px;border-radius:50%;`
+  + 'background:conic-gradient(currentColor calc(var(--dsh-pull-progress,0)*1turn),transparent 0);mask:radial-gradient(circle,transparent 4px,#000 5px)}'
+  + `${HISTORY}[data-chat-history="loading"] > button::before{--dsh-pull-progress:.75}`
+  + '@keyframes dsh-history-spin{to{transform:rotate(1turn)}}'
+  + `@media (prefers-reduced-motion:no-preference){${HISTORY}[data-chat-history="loading"] > button::before{animation:dsh-history-spin .8s linear infinite}}`
   // The host insets the transcript 16px inside the composer's own 16px clearance, which leaves a
   // phone's text barely 84% of the screen: line it up with the input card instead. The turn rail
   // lives in that inset and would sit over the text's line ends, so a phone goes without it.

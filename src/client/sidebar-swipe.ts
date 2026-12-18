@@ -1,7 +1,7 @@
 /** Open and close the phone drawers with horizontal swipes. */
 
 import { AGENTS_COLLAPSED_ATTRIBUTE, DRAWER_WORKSPACE_SCROLL, GIT_HISTORY_REF } from './drawer-style.ts'
-import { COMPOSER_SLOT_CONTENT, EASE, SLOW } from '../narrow-style.ts'
+import { CHAT_HISTORY, COMPOSER_SLOT_CONTENT, EASE, SLOW } from '../narrow-style.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 
@@ -574,13 +574,14 @@ function agentBoardParts(scroller: Element): { board: HTMLElement; list: HTMLEle
  */
 export function followVerticalPulls(): () => void {
   const THRESHOLD = 72
+  const PROGRESS = '--dsh-pull-progress'
   const LIMIT = 64
-  const DURATION = 320
   const REBOUND_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
   let start: {
     id: number; x: number; y: number; lastY: number
     scroller: HTMLElement; columns: HTMLElement[]; drawer: boolean
     edgeY?: number | undefined; side?: 1 | -1 | undefined; distance: number; frameId: number
+    history?: HTMLButtonElement | undefined
     pending?: number | undefined
   } | undefined
   let animated: HTMLElement[] = []
@@ -666,7 +667,16 @@ export function followVerticalPulls(): () => void {
         }
         if (Math.abs(dy) < Math.abs(dx)) return
       } else if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx) * 1.2) {
+        if (Math.abs(dy) < 8) from.lastY = prevY
         return
+      }
+      // The host measures message positions on release. Keep the column still while paging.
+      if (!from.drawer && pullDown) {
+        from.history = columns[0]?.querySelector<HTMLButtonElement>(`:scope > ${CHAT_HISTORY} > button:enabled`) ?? undefined
+        if (from.history?.parentElement?.dataset.chatHistory === 'loading') {
+          start = undefined
+          return
+        }
       }
       from.edgeY = prevY
       from.side = pullDown ? 1 : -1
@@ -682,13 +692,20 @@ export function followVerticalPulls(): () => void {
       from.side = undefined
       from.distance = 0
       from.pending = undefined
-      resetColumns(columns)
+      if (from.history) {
+        from.history.style.removeProperty(PROGRESS)
+        from.history = undefined
+      } else resetColumns(columns)
       return
     }
     event.preventDefault()
     const signed = over * from.side
     const firstPaint = from.distance === 0
     from.distance = signed
+    if (from.history) {
+      from.history.style.setProperty(PROGRESS, String(Math.min(1, over / THRESHOLD)))
+      return
+    }
     from.pending = signed
     if (firstPaint) {
       paint(columns, signed)
@@ -706,21 +723,24 @@ export function followVerticalPulls(): () => void {
     if (!from) return
     if (from.frameId !== 0) { cancelAnimationFrame(from.frameId); from.frameId = 0 }
     if (from.distance === 0) return
-    const { scroller, columns } = from
+    const { columns, history } = from
+    if (history) {
+      history.style.removeProperty(PROGRESS)
+      if (load && from.distance >= THRESHOLD && from.scroller.contains(history)
+        && !history.disabled && history.parentElement?.dataset.chatHistory !== 'loading') history.click()
+      return
+    }
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (reducedMotion) {
       resetColumns(columns)
     } else {
+      const duration = from.drawer ? 320 : 220
       for (const column of columns) {
-        column.style.transition = `transform ${DURATION}ms ${REBOUND_EASE}`
+        column.style.transition = `transform ${duration}ms ${REBOUND_EASE}`
         column.style.transform = 'translate3d(0px, 0px, 0px)'
       }
       animated = columns
-      cleanupTimer = setTimeout(clearAnimation, DURATION)
-    }
-    if (load && !from.drawer && from.distance >= THRESHOLD) {
-      const button = scroller.querySelector<HTMLButtonElement>('[data-chat-flow] [class*="_older"] > button')
-      if (button && !button.disabled) button.click()
+      cleanupTimer = setTimeout(clearAnimation, duration)
     }
   }
   const onEnd = (event: TouchEvent): void => {
@@ -737,7 +757,8 @@ export function followVerticalPulls(): () => void {
     document.removeEventListener('touchend', onEnd)
     document.removeEventListener('touchcancel', onCancel)
     if (start?.frameId) cancelAnimationFrame(start.frameId)
-    if (start?.distance) animated.push(...start.columns)
+    if (start?.history) start.history.style.removeProperty(PROGRESS)
+    else if (start?.distance) animated.push(...start.columns)
     start = undefined
     clearAnimation()
   }

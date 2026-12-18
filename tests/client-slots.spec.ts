@@ -1522,7 +1522,7 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
   frame.className = 'ui_layout__frame__h1'
   frame.innerHTML = '<div class="ui_layout__sidebarCol__h1"></div>'
     + '<main class="ui_layout__centerCol__h1"><div data-conversation-scroll>'
-    + '<div data-chat-flow><div class="ui_chat__older__h1"><button>加载更早</button></div>'
+    + '<div data-chat-flow><div class="ui_chat__older__h1" data-chat-history="idle"><button>加载更早</button></div>'
     + '<p>会话内容</p></div></div></main>'
   document.body.append(frame)
   Object.defineProperty(window, 'matchMedia', {
@@ -1537,6 +1537,8 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     scrollHeight: { value: 900 },
     clientHeight: { value: 400 },
   })
+  const history = button.parentElement!
+  const progress = () => button.style.getPropertyValue('--dsh-pull-progress')
   let loads = 0
   button.addEventListener('click', () => { loads++ })
   const touch = (type: string, y: number, count = 1): Event => {
@@ -1556,13 +1558,45 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     expect(touch('touchmove', 90).defaultPrevented).toBe(false)
     touch('touchend', 90)
     touch('touchstart', 100)
-    const pull = touch('touchmove', 190)
+    touch('touchmove', 105)
+    const pull = touch('touchmove', 172)
     expect(pull.defaultPrevented).toBe(true)
-    expect(column.style.transform).toMatch(/translate3d\(0px, [1-9]/u)
+    expect(column.style.transform).toBe('')
+    expect(progress()).toBe('1')
+    touch('touchend', 172)
+    expect(loads).toBe(1)
+    expect(progress()).toBe('')
+    expect(column.style.transform).toBe('')
+
+    touch('touchstart', 100)
+    touch('touchmove', 190)
+    touch('touchmove', 136)
+    expect(progress()).toBe('0.5')
+    touch('touchend', 136)
+    expect(progress()).toBe('')
+    expect(loads).toBe(1)
+
+    touch('touchstart', 100)
+    touch('touchmove', 190)
+    touch('touchcancel', 190)
+    expect(progress()).toBe('')
+    expect(loads).toBe(1)
+
+    touch('touchstart', 100)
+    touch('touchmove', 190)
+    history.dataset.chatHistory = 'loading'
+    touch('touchend', 190)
+    expect(progress()).toBe('')
+    expect(loads).toBe(1)
+
+    touch('touchstart', 100)
+    touch('touchmove', 190)
+    expect(progress()).toBe('')
+    expect(column.style.transform).toBe('')
+    history.dataset.chatHistory = 'pendingConsumption'
     touch('touchend', 190)
     expect(loads).toBe(1)
-    expect(column.style.transform).toBe('translate3d(0px, 0px, 0px)')
-    expect(column.style.transition).toContain('transform')
+    history.dataset.chatHistory = 'idle'
 
     scroller.scrollTop = 100
     touch('touchstart', 100)
@@ -1581,9 +1615,14 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     touch('touchstart', 100)
     touch('touchmove', 190)
     touch('touchstart', 190, 2)
-    expect(column.style.transform).toBe('translate3d(0px, 0px, 0px)')
+    expect(progress()).toBe('')
     touch('touchend', 190)
     expect(loads).toBe(1)
+    history.dataset.chatHistory = 'error'
+    touch('touchstart', 100)
+    touch('touchmove', 190)
+    touch('touchend', 190)
+    expect(loads).toBe(2)
   } finally {
     for (const dispose of disposers) dispose()
     proxy.remove()
@@ -1636,7 +1675,7 @@ it('rebounds an upward pull at the bottom without moving the composer', () => {
     expect(column.style.transform).toMatch(/translate3d\(0px, -/u)
     touch('touchend', 90)
     expect(column.style.transform).toBe('translate3d(0px, 0px, 0px)')
-    expect(column.style.transition).toContain('transform')
+    expect(column.style.transition).toContain('transform 220ms')
     expect(frame.querySelector('[data-composer-seat]')?.getAttribute('style')).toBeNull()
 
     reducedMotion = true
