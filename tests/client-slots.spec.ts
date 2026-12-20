@@ -1514,7 +1514,7 @@ it('starts remote chat work steps and performance usage at compact, once per reg
   }
 })
 
-it('pulls to load earlier messages only at the top of the phone conversation', () => {
+function phoneTranscript() {
   const proxy = document.createElement('style')
   proxy.setAttribute('data-dsh-remote-control', '')
   document.head.append(proxy)
@@ -1523,7 +1523,7 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
   frame.innerHTML = '<div class="ui_layout__sidebarCol__h1"></div>'
     + '<main class="ui_layout__centerCol__h1"><div data-conversation-scroll>'
     + '<div data-chat-flow><div class="ui_chat__older__h1" data-chat-history="idle"><button>加载更早</button></div>'
-    + '<p>会话内容</p></div></div></main>'
+    + '<p data-chat-paging-anchor>会话内容</p></div></div></main>'
   document.body.append(frame)
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -1538,11 +1538,8 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     clientHeight: { value: 400 },
   })
   const history = button.parentElement!
-  const progress = () => button.style.getPropertyValue('--dsh-pull-progress')
-  let loads = 0
-  button.addEventListener('click', () => { loads++ })
-  const touch = (type: string, y: number, count = 1): Event => {
-    const event = new Event(type, { bubbles: true, cancelable: true })
+  const touch = (type: string, y: number, count = 1, cancelable = true): Event => {
+    const event = new Event(type, { bubbles: true, cancelable })
     const points = Array.from({ length: count }, (_, index) => ({ identifier: index + 1, clientX: 160, clientY: y }))
     Object.defineProperties(event, {
       touches: { value: type === 'touchend' ? [] : points },
@@ -1552,8 +1549,75 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     return event
   }
   const disposers: (() => void)[] = []
+  apply(context(slots(), disposers))
+  return { scroller, column, message, button, history, touch, close() {
+    for (const dispose of disposers) dispose()
+    proxy.remove()
+    frame.remove()
+  } }
+}
+
+it('limits only momentum toward older messages and releases on the next gesture', () => {
+  const { scroller, touch, close } = phoneTranscript()
+  const scroll = (top: number) => {
+    scroller.scrollTop = top
+    scroller.dispatchEvent(new Event('scroll'))
+  }
   try {
-    apply(context(slots(), disposers))
+    scroll(500)
+    touch('touchstart', 100)
+    touch('touchmove', 200, 1, false)
+    scroll(400)
+    touch('touchend', 200)
+    scroll(360)
+    expect(scroller.scrollTop).toBe(360)
+    scroll(40)
+    expect(scroller.scrollTop).toBeCloseTo(400 - 400 / 3)
+    expect(scroller.style.overflowY).toBe('hidden')
+    touch('touchstart', 300)
+    expect(scroller.style.overflowY).toBe('')
+    scroll(80)
+    expect(scroller.scrollTop).toBe(80)
+    touch('touchend', 100)
+    scroll(470)
+    expect(scroller.scrollTop).toBe(470)
+
+    touch('touchstart', 100)
+    touch('touchend', 200)
+    scroll(410)
+    scroll(360)
+    expect(scroller.scrollTop).toBe(360)
+    expect(scroller.style.overflowY).toBe('hidden')
+  } finally { close() }
+})
+
+it.each([0, 120, 300])('keeps the reading position when the host compensates %i px of a prepend', async compensation => {
+  const { scroller, message, history, touch, close } = phoneTranscript()
+  try {
+    let offset = 60
+    message.getBoundingClientRect = () => new DOMRect(0, offset - scroller.scrollTop, 300, 120)
+    history.dataset.chatHistory = 'pendingConsumption'
+    scroller.scrollTop = 100
+    touch('touchstart', 100)
+    touch('touchmove', 150, 1, false)
+    scroller.scrollTop = 50
+    touch('touchend', 150)
+    scroller.scrollTop = 30
+    scroller.dispatchEvent(new Event('scroll'))
+    offset += 300
+    scroller.scrollTop += compensation
+    history.dataset.chatHistory = 'idle'
+    await Promise.resolve()
+    expect(message.getBoundingClientRect().top).toBe(30)
+  } finally { close() }
+})
+
+it('pulls to load earlier messages only at the top of the phone conversation', () => {
+  const { scroller, column, button, history, touch, close } = phoneTranscript()
+  const progress = () => button.style.getPropertyValue('--dsh-pull-progress')
+  let loads = 0
+  button.addEventListener('click', () => { loads++ })
+  try {
     touch('touchstart', 190)
     expect(touch('touchmove', 90).defaultPrevented).toBe(false)
     touch('touchend', 90)
@@ -1594,7 +1658,8 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     expect(progress()).toBe('')
     expect(column.style.transform).toBe('')
     history.dataset.chatHistory = 'pendingConsumption'
-    touch('touchend', 190)
+    touch('touchmove', 280)
+    touch('touchend', 280)
     expect(loads).toBe(1)
     history.dataset.chatHistory = 'idle'
 
@@ -1623,11 +1688,7 @@ it('pulls to load earlier messages only at the top of the phone conversation', (
     touch('touchmove', 190)
     touch('touchend', 190)
     expect(loads).toBe(2)
-  } finally {
-    for (const dispose of disposers) dispose()
-    proxy.remove()
-    frame.remove()
-  }
+  } finally { close() }
 })
 
 it('rebounds an upward pull at the bottom without moving the composer', () => {

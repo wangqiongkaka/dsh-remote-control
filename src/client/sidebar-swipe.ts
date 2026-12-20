@@ -566,6 +566,71 @@ function agentBoardParts(scroller: Element): { board: HTMLElement; list: HTMLEle
   return board && list ? { board, list } : null
 }
 
+/** Bound the native coast after release without limiting the drag itself. */
+function followChatRelease(scroller: HTMLElement, column: HTMLElement): () => void {
+  let last = scroller.scrollTop
+  let floor = Math.max(0, last - scroller.clientHeight / 3)
+  let frame = 0
+  const overflow = scroller.style.overflowY
+  const resume = (): void => {
+    if (!frame) return
+    cancelAnimationFrame(frame)
+    frame = 0
+    scroller.style.overflowY = overflow
+  }
+  const scroll = (): void => {
+    const top = scroller.scrollTop
+    // Stop a frame early when possible so a fast flick doesn't visibly snap back.
+    if (floor > 0 && top < last && top - floor <= last - top && scroller.contains(column)) {
+      // A scrollTop write alone doesn't cancel a compositor fling. Pause it for one paint.
+      scroller.style.overflowY = 'hidden'
+      if (top < floor) scroller.scrollTop = floor
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(resume) })
+      stopCoast()
+    }
+    last = scroller.scrollTop
+  }
+  const stopCoast = (): void => {
+    clearTimeout(timer)
+    scroller.removeEventListener('scrollend', stopCoast)
+    scroller.removeEventListener('scroll', scroll)
+  }
+  const timer = setTimeout(stopCoast, 1200)
+  scroller.addEventListener('scroll', scroll, { passive: true })
+  scroller.addEventListener('scrollend', stopCoast)
+
+  // Measure only a prepared history page, then correct any offset the host didn't restore.
+  const history = column.querySelector<HTMLElement>(':scope > [data-chat-history]')
+  let anchor: HTMLElement | null = null
+  let original = 0
+  const offset = (row: HTMLElement) => row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+  const paging = (): void => {
+    if (history?.dataset.chatHistory === 'pendingConsumption') {
+      anchor = column.querySelector<HTMLElement>('[data-chat-paging-anchor]:not(:empty):not([hidden]):not([hidden] *)')
+      if (anchor) original = offset(anchor)
+      last = scroller.scrollTop
+    } else if (anchor && history?.dataset.chatHistory === 'idle') {
+      observer.disconnect()
+      if (!scroller.contains(anchor)) return
+      const added = offset(anchor) - original
+      if (added <= 0) return
+      floor += added
+      last += added
+      if (scroller.scrollTop < last) scroller.scrollTop = last
+    }
+  }
+  const observer = new MutationObserver(paging)
+  if (history) {
+    observer.observe(history, { attributeFilter: ['data-chat-history'] })
+    paging()
+  }
+  return () => {
+    stopCoast()
+    resume()
+    observer.disconnect()
+  }
+}
+
 /**
  * Bounce the chat and the drawer's Workspace list past either end with progressive resistance;
  * only a chat's top pull loads earlier messages. Yields drawer edge drags that progressively
@@ -582,8 +647,10 @@ export function followVerticalPulls(): () => void {
     scroller: HTMLElement; columns: HTMLElement[]; drawer: boolean
     edgeY?: number | undefined; side?: 1 | -1 | undefined; distance: number; frameId: number
     history?: HTMLButtonElement | undefined
+    native?: boolean
     pending?: number | undefined
   } | undefined
+  let release: (() => void) | undefined
   let animated: HTMLElement[] = []
   let cleanupTimer: ReturnType<typeof setTimeout> | undefined
   const resetColumns = (columns: HTMLElement[]): void => {
@@ -608,7 +675,12 @@ export function followVerticalPulls(): () => void {
       column.style.transform = transform
     }
   }
+  const releaseReading = (): void => {
+    release?.()
+    release = undefined
+  }
   const onStart = (event: TouchEvent): void => {
+    releaseReading()
     if (start?.distance) finish(false)
     else {
       if (start?.frameId) cancelAnimationFrame(start.frameId)
@@ -642,7 +714,12 @@ export function followVerticalPulls(): () => void {
   const onMove = (event: TouchEvent): void => {
     const from = start
     if (!from) return
-    if (event.touches.length !== 1 || !event.cancelable) { finish(false); return }
+    if (event.touches.length !== 1) { finish(false); return }
+    if (from.native || !event.cancelable) {
+      from.native = true
+      if (from.distance) finish(false)
+      return
+    }
     const touch = event.touches[0]
     if (!touch || touch.identifier !== from.id) return
     const dx = touch.clientX - from.x
@@ -674,7 +751,7 @@ export function followVerticalPulls(): () => void {
       if (!from.drawer && pullDown) {
         from.history = columns[0]?.querySelector<HTMLButtonElement>(`:scope > ${CHAT_HISTORY} > button:enabled`) ?? undefined
         if (from.history?.parentElement?.dataset.chatHistory === 'loading') {
-          start = undefined
+          from.native = true
           return
         }
       }
@@ -744,14 +821,25 @@ export function followVerticalPulls(): () => void {
     }
   }
   const onEnd = (event: TouchEvent): void => {
-    if (start && event.touches.length === 0 && event.changedTouches[0]?.identifier === start.id) finish(true)
+    const touch = event.changedTouches[0]
+    if (!start || event.touches.length || !touch || touch.identifier !== start.id) return
+    const column = start.columns[0]
+    if (!start.drawer && column && touch.clientY - start.y >= Math.max(8, Math.abs(touch.clientX - start.x) * 1.2)) {
+      release = followChatRelease(start.scroller, column)
+    }
+    finish(true)
   }
   const onCancel = (): void => { finish(false) }
+  document.addEventListener('wheel', releaseReading, { passive: true })
+  document.addEventListener('keydown', releaseReading)
   document.addEventListener('touchstart', onStart, { passive: true })
   document.addEventListener('touchmove', onMove, { passive: false })
   document.addEventListener('touchend', onEnd, { passive: true })
   document.addEventListener('touchcancel', onCancel, { passive: true })
   return () => {
+    releaseReading()
+    document.removeEventListener('wheel', releaseReading)
+    document.removeEventListener('keydown', releaseReading)
     document.removeEventListener('touchstart', onStart)
     document.removeEventListener('touchmove', onMove)
     document.removeEventListener('touchend', onEnd)
