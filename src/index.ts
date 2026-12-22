@@ -550,6 +550,19 @@ async function listen(server: Server): Promise<number> {
   return (server.address() as AddressInfo).port
 }
 
+/** Keep the detached SSH group tied to the host even when it cannot run disposal. */
+function spawnTunnel(ssh: SshConfig, proxyPort: number): ChildProcess {
+  const args = sshArguments(ssh, proxyPort)
+  const options = { env: cliEnv(), detached: true }
+  if (process.platform === 'win32') return spawn(ssh.binary, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+
+  // Only the guard reads the host pipe. EOF on host death (or SSH exit) releases this group alone.
+  const guard = `exec 3<&0
+    (read -r line <&3; kill -TERM -$$) >/dev/null 2>&1 &
+    exec "$@" </dev/null 3<&-`
+  return spawn('/bin/sh', ['-c', guard, 'dsh-remote-control', ssh.binary, ...args], options)
+}
+
 /** Keep startup diagnostics bounded. */
 function captureOutput(child: ChildProcess): () => string {
   let text = ''
@@ -629,9 +642,7 @@ export function apply(ctx: Context, config: Config): void {
     const dshCookie = await localCookie(ctx, port)
     const pairing = browserProxy(baseUrl, port, dshCookie, config)
     const proxyPort = await listen(pairing.server)
-    const child = spawn(ssh.binary, sshArguments(ssh, proxyPort), {
-      env: cliEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true,
-    })
+    const child = spawnTunnel(ssh, proxyPort)
     let sshReady = false
     // OpenSSH emits this only after the server acknowledges the requested reverse listener.
     const confirmation = 'debug1: remote forward success for: listen 127.0.0.1:' + String(ssh.remotePort) + ','

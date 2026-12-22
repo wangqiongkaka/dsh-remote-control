@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http'
 import { homedir, hostname as computerName, tmpdir } from 'node:os'
@@ -444,6 +446,26 @@ setInterval(() => {}, 1000)
   expect((await post({ action: 'start', workspaceId: 'workspace-1' })).status).toBe(409)
 })
 
+async function fakeSsh(home: string, sshScript: string, wrap: boolean): Promise<string> {
+  const sshBinary = join(home, 'ssh')
+  const source = `#!/usr/bin/env node
+const fs = require('node:fs')
+const path = require('node:path')
+const home = path.dirname(process.argv[1])
+const args = process.argv.slice(2)
+fs.writeFileSync(path.join(home, 'ssh-args'), JSON.stringify(args))
+${sshScript}
+`
+  if (wrap) {
+    // A shell wrapper without exec leaves the real CLI as a grandchild process.
+    const cli = join(home, 'cli.cjs')
+    await writeFile(cli, source)
+    await writeFile(sshBinary, `#!/bin/sh\n/usr/bin/env node ${JSON.stringify(cli)} "$@"\n`)
+  } else await writeFile(sshBinary, source)
+  await chmod(sshBinary, 0o700)
+  return sshBinary
+}
+
 /** Applies the plugin against an optional fake SSH CLI and returns its control route. */
 async function controlRoute(
   sshScript?: string, overrides: Partial<Config> = {}, startupTimeoutMs = 5_000, wrap = false,
@@ -452,22 +474,7 @@ async function controlRoute(
   process.env.DSH_HOME = directory
   let ssh: Config['ssh']
   if (sshScript !== undefined) {
-    const sshBinary = join(directory, 'ssh')
-    const source = `#!/usr/bin/env node
-const fs = require('node:fs')
-const path = require('node:path')
-const home = path.dirname(process.argv[1])
-const args = process.argv.slice(2)
-fs.writeFileSync(path.join(home, 'ssh-args'), JSON.stringify(args))
-${sshScript}
-`
-    if (wrap) {
-      // A shell wrapper without exec leaves the real CLI as a grandchild process.
-      const cli = join(directory, 'cli.cjs')
-      await writeFile(cli, source)
-      await writeFile(sshBinary, `#!/bin/sh\n/usr/bin/env node ${JSON.stringify(cli)} "$@"\n`)
-    } else await writeFile(sshBinary, source)
-    await chmod(sshBinary, 0o700)
+    const sshBinary = await fakeSsh(directory, sshScript, wrap)
     ssh = { destination: 'ubuntu@relay.example', publicUrl: 'https://203.0.113.10',
       port: 22, remotePort: 18080, ...overrides.ssh, binary: sshBinary }
   }
@@ -614,6 +621,41 @@ it.skipIf(process.platform === 'win32').each([
   expect(await response.text()).toContain('SSH publicUrl')
   await expect(readFile(join(directory!, 'ssh-args'), 'utf8')).rejects.toThrow()
 })
+
+it.skipIf(process.platform === 'win32').each([false, true])(
+  'releases the SSH forward when the host is killed without disposal (wrapper: %s)', async wrap => {
+    directory = await mkdtemp(join(tmpdir(), 'dsh-remote-control-'))
+    const binary = await fakeSsh(directory, sshForward, wrap)
+    const target = join(directory, 'ssh-target')
+    // Only the disposable host dies; the test process observes the real SSH child outliving it.
+    const host = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { apply } from '${new URL('../dist/index.js', import.meta.url).href}'
+      let control
+      globalThis.fetch = async () => new Response(null, { status: 303, headers: { 'set-cookie': 'session=test' } })
+      apply({
+        connection: { authenticatedUrl: url => url, fetch: { register(route) { control = route } } },
+        webServer: { port: 1234 }, effect: register => register(),
+      }, {
+        ssh: { binary: process.argv[1], destination: 'relay', publicUrl: 'https://relay', remotePort: 18080, port: 22 },
+        startupTimeoutMs: 5000, stopTimeoutMs: 1000, invitationTtlMs: 60000,
+      })
+      const response = await control.fetch(new Request('http://localhost/api/remote-control', {
+        method: 'POST', body: JSON.stringify({ action: 'start' }),
+      }))
+      if (!response.ok) throw new Error(await response.text())
+      process.kill(process.pid, 'SIGKILL')
+    `, binary], { env: { ...process.env, DSH_HOME: directory }, stdio: 'inherit' })
+    try {
+      expect(await once(host, 'exit')).toEqual([null, 'SIGKILL'])
+      expect(await readFile(join(directory, 'ssh-runs'), 'utf8')).toBe('1')
+      await vi.waitFor(async () => { await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' }) }, 2_000)
+    } finally {
+      if (await stat(target).catch(() => undefined)) {
+        process.kill(Number(await readFile(join(directory, 'ssh-pid'), 'utf8')), 'SIGTERM')
+      }
+    }
+  }, 10_000,
+)
 
 it.skipIf(process.platform === 'win32')('stops an SSH tunnel whose CLI is a wrapper script', async () => {
   const route = await sshRoute(sshForward, {}, 5_000, true)
