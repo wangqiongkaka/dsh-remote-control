@@ -47,7 +47,7 @@ beforeEach(() => {
   root = createRoot(mount)
   act(() => {
     root.render(createElement(RemoteControlAction as never, {
-      sessionId: 'session-1', t: (key: string) => key,
+      sessionId: 'session-1', t: (key: string, params?: { port: string }) => params ? key + ':' + params.port : key,
       useWorkspaces: (select: (value: unknown) => unknown) => select({ items: [
         { workspaceId: 'workspace-1', sessionIds: ['session-1'] },
       ] }), start, stop, status, wide: true,
@@ -234,6 +234,40 @@ it('refreshes spent or expired invitations without hiding the QR code after pair
   expect(start).toHaveBeenCalledTimes(calls)
 })
 
+it('summarizes SSH forwarding failures, keeps diagnostics collapsed and restores pairing on retry', async () => {
+  const log = 'SSH tunnel exited (255) — debug1: ' + 'a'.repeat(1500)
+    + ' Error: remote port forwarding failed for listen port 18080'
+  start.mockRejectedValueOnce(new Error(log))
+  await click('button[aria-label="title"]')
+  const dialog = document.querySelector('[role="dialog"]')!
+  expect(dialog.textContent).not.toContain('description')
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('forwardFailed:18080')
+  const details = dialog.querySelector('details')!
+  expect(details.open).toBe(false)
+  await click('summary')
+  expect(details.open).toBe(true)
+  expect(details.querySelector('pre')?.textContent).toBe(log)
+  await click('[role="dialog"] > button:last-child')
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(dialog.querySelector('details')).toBeNull()
+  expect(dialog.querySelector('img')).not.toBeNull()
+})
+
+it('keeps unrecognized long errors out of the summary without discarding them', async () => {
+  const log = 'x'.repeat(2000)
+  start.mockRejectedValueOnce(new Error(log))
+  await click('button[aria-label="title"]')
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('startFailedHint')
+  expect(document.querySelector('details:not([open]) pre')?.textContent).toBe(log)
+})
+
+it('offers retry without an empty disclosure if the server sends no reason', async () => {
+  start.mockRejectedValueOnce(new Error(''))
+  await click('button[aria-label="title"]')
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('noErrorReason')
+  expect(document.querySelector('details')).toBeNull()
+})
+
 it('stops showing the startup spinner and offers retry when the tunnel times out', async () => {
   start.mockImplementation(() => new Promise((_resolve, reject) => {
     setTimeout(() => { reject(new Error('SSH tunnel startup timeout')) }, 60_000)
@@ -245,5 +279,5 @@ it('stops showing the startup spinner and offers retry when the tunnel times out
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(document.querySelector('[role="status"]')).toBeNull()
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('SSH tunnel startup timeout')
-  expect(document.querySelector('[role="alert"] button')?.textContent).toBe('retry')
+  expect(document.querySelector('[role="dialog"] > button:last-child')?.textContent).toBe('retry')
 })

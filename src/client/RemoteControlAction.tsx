@@ -44,7 +44,14 @@ const styles: Record<string, CSSProperties> = {
     margin: 0, fontSize: 13, lineHeight: '20px', textAlign: 'center',
     color: 'var(--dsw-alias-label-secondary)',
   },
-  danger: { margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-state-error-primary)' },
+  reason: { margin: 0, fontSize: 14, lineHeight: '22px', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' },
+  disclosure: { cursor: 'pointer', fontSize: 13, lineHeight: '24px', color: 'var(--dsw-alias-label-secondary)' },
+  log: {
+    margin: '8px 0 0', padding: 12, maxHeight: 'min(25vh, 180px)', overflow: 'auto', overscrollBehavior: 'contain',
+    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', fontSize: 12, lineHeight: '18px',
+    fontFamily: 'var(--ds-font-family-code)', borderRadius: 'var(--dsw-radius-sm)',
+    background: 'var(--dsw-alias-bg-module-platform)', color: 'var(--dsw-alias-label-primary)',
+  },
   actions: { display: 'flex', gap: 8 },
   // The expiry is dialog metadata, not a second paragraph: one hairline row
   // keeps it apart from the state sentence above without another block of air.
@@ -70,6 +77,7 @@ const styles: Record<string, CSSProperties> = {
 }
 
 const ENTRY_STYLE = ''
+  + '.rc-pair-dialog{max-height:100%}.rc-pair-content{overflow:auto}'
   + '.rc-pair-entry{display:flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;'
   + 'padding:0;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:#f2994a;cursor:pointer}'
   + '.rc-pair-entry:hover,.rc-pair-entry[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}'
@@ -89,6 +97,15 @@ function formatUntil(at: number): string {
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function errorSummary(message: string, t: RemoteControlActionProps['t']): string {
+  if (!message.trim()) return t('noErrorReason')
+  const port = /remote port forwarding failed for listen port (\d+)/u.exec(message)?.[1]
+  if (port) return t('forwardFailed', { port })
+  if (message.startsWith('SSH tunnel did not become ready before the startup timeout')) return t('tunnelTimeout')
+  const [reason] = message.split(' — ', 1)
+  return reason && reason.length <= 120 && !/[\r\n]/u.test(reason) ? reason : t('startFailedHint')
 }
 
 /** Show pairing at the sidebar foot (the computer switcher on the phone), including when no Session is open. */
@@ -189,6 +206,9 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
   // The phone foot drops its bottom padding (drawer-style.ts), so centre on the 44px settings row.
   if (remote) return <><style>{ENTRY_STYLE + '.rc-pair-entry[data-machines][data-wide="true"]{bottom:4px}'}</style>
     <MachineSwitcher t={t} wide={wide} /></>
+  const failedToStart = error !== undefined && url === undefined
+  const summary = error === undefined ? undefined : errorSummary(error, t)
+  const retry = <Button variant={failedToStart ? 'primary' : 'outline'} onClick={() => { setError(undefined) }}>{t('retry')}</Button>
   return <>
     <style>{ENTRY_STYLE}</style>
     <button ref={trigger} className="rc-pair-entry" data-wide={wide} type="button" aria-label={t('title')}
@@ -215,9 +235,11 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
       <div style={{ fontWeight: 600 }}>{t('title')}</div>
       <div style={{ marginTop: 6, opacity: .7 }}>{t(connection)}</div>
     </div>, document.body)}
-    <Modal open={open} onClose={() => { setOpen(false) }} title={t('title')} closeLabel={t('close')}
-      description={pairedUntil === undefined ? t('description') : t('paired')}
-      footer={(url !== undefined || pairedUntil !== undefined) && <Button variant="outline" disabled={busy || stopping}
+    <Modal open={open} onClose={() => { setOpen(false) }} closeLabel={t('close')}
+      className="rc-pair-dialog" contentClassName="rc-pair-content"
+      {...(failedToStart ? { title: t('error'), tone: 'warning' as const }
+        : { title: t('title'), description: pairedUntil === undefined ? t('description') : t('paired') })}
+      footer={failedToStart ? retry : (url !== undefined || pairedUntil !== undefined) && <Button variant="outline" disabled={busy || stopping}
         onClick={() => {
           setStopping(true)
           void props.stop().then(() => {
@@ -238,12 +260,14 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
           </div>
           <p style={styles.secondary}>{t('pairedAnother')}</p>
         </div>}
-        {error !== undefined && <div role="alert" style={styles.column}>
-          <p style={styles.danger}>{t('error')}: {error}</p>
-          <div style={styles.actions}>
-            <Button variant="outline" onClick={() => { setError(undefined) }}>{t('retry')}</Button>
-          </div>
-        </div>}
+        {error !== undefined && <>
+          <p role="alert" style={styles.reason}>{summary}</p>
+          {error.trim() && summary !== error && <details>
+            <summary style={styles.disclosure}>{t('errorDetails')}</summary>
+            <pre style={styles.log} tabIndex={0} aria-label={t('errorDetails')}>{error}</pre>
+          </details>}
+          {!failedToStart && <div style={styles.actions}>{retry}</div>}
+        </>}
         {url !== undefined && <div style={styles.qr}>
           {qr === undefined
             ? <p style={styles.centered}>{t('qrUnavailable')}</p>
