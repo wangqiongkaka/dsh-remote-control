@@ -83,6 +83,7 @@ setInterval(() => {}, 1000)
 `)
   await chmod(binary, 0o700)
   let filesRoute: ConnectionFetchRoute | undefined
+  let browserRoute: ConnectionFetchRoute | undefined
   backend = createServer((req, res) => {
     if (req.url === '/?token=launch') {
       res.writeHead(303, { location: '/', 'set-cookie': 'dsh-session=signed; Path=/; HttpOnly' }).end()
@@ -153,6 +154,7 @@ setInterval(() => {}, 1000)
     connection: {
       fetch: { register(value: ConnectionFetchRoute) {
         if (value.path === '/api/remote-control/files') filesRoute = value
+        else if (value.path === '/api/remote-control/browser') browserRoute = value
         else route = value
         return async () => {}
       } },
@@ -253,6 +255,8 @@ setInterval(() => {}, 1000)
     })
   expect((await request('/api/echo')).status).toBe(401)
   expect(filesRoute?.methods).toEqual(['GET'])
+  expect(browserRoute?.methods).toEqual(['GET', 'POST'])
+  expect((await request('/api/remote-control/browser')).status).toBe(401)
   expect((await request('/api/remote-control/files')).status).toBe(401)
   expect((await upgrade({})).status).toBe(401)
   expect((await request('//other.invalid/?pair=x')).status).toBe(403)

@@ -42,6 +42,8 @@ export default [
       machines: 'src/machines.ts',
       'client/ComputerFiles': 'src/client/ComputerFiles.tsx',
       'remote-files': 'src/remote-files.ts',
+      'remote-browser': 'src/remote-browser.ts',
+      'client/RemoteBrowser': 'src/client/RemoteBrowser.tsx',
       notify: 'src/notify.ts',
       'client/SessionNotifications': 'src/client/SessionNotifications.tsx',
       'phone-document': 'src/phone-document.ts',

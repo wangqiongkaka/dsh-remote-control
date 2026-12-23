@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneDocument, remoteErrorDocument } from './phone-document.ts'
+import { remoteBrowser } from './remote-browser.ts'
 import { computerFiles } from './remote-files.ts'
 import { notificationSettings, pushBark, watchSessions, type BarkConfig } from './notify.ts'
 import {
@@ -53,6 +54,8 @@ export interface Config {
   agentBoardRows: number
   /** This computer's name in the phone's computer switcher; defaults to the host name. */
   machineName?: string
+  /** Chromium-based browser that opens links on this computer; defaults to an installed Chrome, Edge or Chromium. */
+  browserBinary?: string
 }
 
 const SSH_DESTINATION = /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|[A-Fa-f0-9:]+|\[[A-Fa-f0-9:]+\])$/u
@@ -77,6 +80,7 @@ export const Config: z<Config> = z.object({
   phoneSilenceMs: z.natural().min(1_000).default(60_000),
   agentBoardRows: z.natural().min(1).default(DEFAULT_AGENT_BOARD_ROWS),
   machineName: z.string().min(1).max(MACHINE_NAME_LIMIT),
+  browserBinary: z.string().min(1),
 })
 
 /** Public proxy plus the upgraded sockets `closeAllConnections()` does not reach. */
@@ -710,6 +714,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/remote-control/notifications', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: notifications.fetch,
   }), 'remote-control: session notifications')
+  const browser = remoteBrowser(join(dirname(pairingFile()), 'browser'), config.browserBinary)
+  ctx.effect(() => () => browser.close(), 'remote-control: computer browser shutdown')
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/remote-control/browser', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: browser.fetch,
+  }), 'remote-control: computer browser route')
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/remote-control/files', methods: ['GET'], requestBody: 'buffered', fetch: computerFiles,
   }), 'remote-control: computer directory route')
@@ -729,7 +738,7 @@ export function apply(ctx: Context, config: Config): void {
         }
         if (body.action === 'stop') {
           // Stopping revokes the phone; a reload or DSH exit only closes the tunnel.
-          await serialize(async () => { await stop(); savePairing(undefined) })
+          await serialize(async () => { await stop(); savePairing(undefined); await browser.close() })
           return Response.json({ active: false })
         }
         return new Response('Invalid request', { status: 400 })

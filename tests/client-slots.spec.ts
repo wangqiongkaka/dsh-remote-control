@@ -2512,3 +2512,31 @@ it('progressively collapses and expands the Agent board list with drag progress,
     })
   }
 })
+
+it('asks where an outside link opens once mounted by the remote page', () => {
+  const marker = document.createElement('style')
+  marker.setAttribute('data-dsh-remote-control', '')
+  document.head.append(marker)
+  const core = slots()
+  const disposers: (() => void)[] = []
+  const mount = document.createElement('div')
+  document.body.append(mount)
+  const root = createRoot(mount)
+  try {
+    apply(context(core, disposers))
+    const entry = core.entries('shell.overlay').find(item => item.options.id === 'remote-control.browser')
+    act(() => { root.render(createElement(entry!.component as never, { t: (key: string) => key })) })
+    const link = document.createElement('a')
+    link.href = 'http://10.0.0.8/'
+    link.target = '_blank'
+    mount.after(link)
+    act(() => { link.click() })
+    expect(document.querySelector('[role="dialog"][aria-label="browser.choose"]')?.textContent).toContain('http://10.0.0.8/')
+    link.remove()
+  } finally {
+    act(() => { root.unmount() })
+    for (const dispose of disposers) dispose()
+    mount.remove()
+    marker.remove()
+  }
+})
