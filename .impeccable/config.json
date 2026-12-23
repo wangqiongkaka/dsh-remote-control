@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "src/client/RemoteBrowser.tsx"
+        ],
+        "createdAt": "2026-12-23T11:19:25.687Z",
+        "reason": "agent decided: src is set per streamed frame via ref; img stays visibility:hidden until the first frame loads"
+      }
+    ]
+  }
+}
