@@ -95,6 +95,22 @@ it('chooses a file source inside the existing file action without an extra comma
   expect(mount.querySelector('[role="dialog"]')).toBeNull()
 })
 
+it('offers local upload and remote file references when controlling another computer', async () => {
+  document.querySelector('style[data-dsh-remote-control]')!.remove()
+  const marker = document.createElement('meta')
+  marker.setAttribute('data-dsh-remote-computer', '')
+  document.head.append(marker)
+  try {
+    await act(async () => { inputHub.pickFiles('s1') })
+    expect(button('files.local')).toBeUndefined()
+    expect(button('files.title')).toBeDefined()
+    await click('computer.localFiles')
+    expect(nativePicker).toHaveBeenCalledExactlyOnceWith('s1')
+    await openRemote()
+    expect(fetcher).toHaveBeenCalledOnce()
+  } finally { marker.remove() }
+})
+
 it('opens the original phone picker only after choosing phone files and refuses a stale session', async () => {
   await act(async () => { inputHub.pickFiles('s1') })
   await click('files.local')

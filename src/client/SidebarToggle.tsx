@@ -35,6 +35,11 @@ export function proxiedFrame(): boolean {
   return document.querySelector('style[data-dsh-remote-control]') !== null
 }
 
+/** Paired desktop sessions keep the DSH desktop layout. */
+export function computerFrame(): boolean {
+  return document.querySelector('meta[data-dsh-remote-computer]') !== null
+}
+
 /** Narrow remote frames have no rail. Phones hide this toggle and open the drawer by swiping. */
 export function SidebarToggle(props: SidebarToggleProps): React.JSX.Element | null {
   const narrow = useNarrow()

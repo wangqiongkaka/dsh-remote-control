@@ -8,7 +8,9 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
-import { proxiedFrame } from './SidebarToggle.tsx'
+import { computerFrame, proxiedFrame } from './SidebarToggle.tsx'
+import { PairingError } from './Pairing.tsx'
+import { ComputerControl } from './ComputerControl.tsx'
 import { MachineSwitcher } from './MachineSwitcher.tsx'
 
 /** Host commands passed through the slot injection face. */
@@ -43,14 +45,6 @@ const styles: Record<string, CSSProperties> = {
   centered: {
     margin: 0, fontSize: 13, lineHeight: '20px', textAlign: 'center',
     color: 'var(--dsw-alias-label-secondary)',
-  },
-  reason: { margin: 0, fontSize: 14, lineHeight: '22px', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-primary)' },
-  disclosure: { cursor: 'pointer', fontSize: 13, lineHeight: '24px', color: 'var(--dsw-alias-label-secondary)' },
-  log: {
-    margin: '8px 0 0', padding: 12, maxHeight: 'min(25vh, 180px)', overflow: 'auto', overscrollBehavior: 'contain',
-    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', fontSize: 12, lineHeight: '18px',
-    fontFamily: 'var(--ds-font-family-code)', borderRadius: 'var(--dsw-radius-sm)',
-    background: 'var(--dsw-alias-bg-module-platform)', color: 'var(--dsw-alias-label-primary)',
   },
   actions: { display: 'flex', gap: 8 },
   // The expiry is dialog metadata, not a second paragraph: one hairline row
@@ -97,15 +91,6 @@ function formatUntil(at: number): string {
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function errorSummary(message: string, t: RemoteControlActionProps['t']): string {
-  if (!message.trim()) return t('noErrorReason')
-  const port = /remote port forwarding failed for listen port (\d+)/u.exec(message)?.[1]
-  if (port) return t('forwardFailed', { port })
-  if (message.startsWith('SSH tunnel did not become ready before the startup timeout')) return t('tunnelTimeout')
-  const [reason] = message.split(' — ', 1)
-  return reason && reason.length <= 120 && !/[\r\n]/u.test(reason) ? reason : t('startFailedHint')
 }
 
 /** Show pairing at the sidebar foot (the computer switcher on the phone), including when no Session is open. */
@@ -202,35 +187,38 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
     return () => { alive = false }
   }, [url])
 
+  if (computerFrame()) return <></>
   // The phone page offers the other paired computers where the desktop offers pairing.
   // The phone foot drops its bottom padding (drawer-style.ts), so centre on the 44px settings row.
   if (remote) return <><style>{ENTRY_STYLE + '.rc-pair-entry[data-machines][data-wide="true"]{bottom:4px}'}</style>
     <MachineSwitcher t={t} wide={wide} /></>
   const failedToStart = error !== undefined && url === undefined
-  const summary = error === undefined ? undefined : errorSummary(error, t)
   const retry = <Button variant={failedToStart ? 'primary' : 'outline'} onClick={() => { setError(undefined) }}>{t('retry')}</Button>
   return <>
     <style>{ENTRY_STYLE}</style>
-    <button ref={trigger} className="rc-pair-entry" data-wide={wide} type="button" aria-label={t('title')}
-      aria-haspopup="dialog" aria-expanded={open} aria-describedby={preview ? hintId : undefined}
-      onMouseEnter={() => { setHovered(true) }} onMouseLeave={() => { setHovered(false) }}
-      onFocus={() => { setFocused(true) }} onBlur={() => { setFocused(false) }}
-      onKeyDown={event => { if (event.key === 'Escape') { setHovered(false); setFocused(false) } }}
-      onClick={() => {
-        // Re-ask on every open: the link may be spent or expired, or this Workspace may have changed.
-        setUrl(undefined)
-        setQr(undefined)
-        setPairedUntil(undefined)
-        setError(undefined)
-        setCopied(false)
-        forceRefresh.current = false
-        setOpen(true)
-      }}>
-      <svg data-remote-control-phone width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <rect x="4.5" y="1.5" width="11" height="17" rx="2" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M8.5 16h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    </button>
+    <div className="rc-local-entries" data-wide={wide}>
+      <button ref={trigger} className="rc-pair-entry" data-wide={wide} type="button" aria-label={t('title')}
+        aria-haspopup="dialog" aria-expanded={open} aria-describedby={preview ? hintId : undefined}
+        onMouseEnter={() => { setHovered(true) }} onMouseLeave={() => { setHovered(false) }}
+        onFocus={() => { setFocused(true) }} onBlur={() => { setFocused(false) }}
+        onKeyDown={event => { if (event.key === 'Escape') { setHovered(false); setFocused(false) } }}
+        onClick={() => {
+          // Re-ask on every open: the link may be spent or expired, or this Workspace may have changed.
+          setUrl(undefined)
+          setQr(undefined)
+          setPairedUntil(undefined)
+          setError(undefined)
+          setCopied(false)
+          forceRefresh.current = false
+          setOpen(true)
+        }}>
+        <svg data-remote-control-phone width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <rect x="4.5" y="1.5" width="11" height="17" rx="2" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M8.5 16h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      </button>
+      <ComputerControl wide={wide} t={t} />
+    </div>
     {preview && createPortal(<div id={hintId} role="tooltip" style={{ ...styles.hint, ...position }}>
       <div style={{ fontWeight: 600 }}>{t('title')}</div>
       <div style={{ marginTop: 6, opacity: .7 }}>{t(connection)}</div>
@@ -247,7 +235,7 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
           }, (reason: unknown) => {
             setError(reason instanceof Error ? reason.message : String(reason))
           }).finally(() => { setStopping(false) })
-        }}>{t('stop')}</Button>}>
+        }}>{t(pairedUntil === undefined ? 'stopPairing' : 'stop')}</Button>}>
       <div style={styles.column}>
         {busy && url === undefined && pairedUntil === undefined && <div role="status" style={styles.status}>
           <StateDot state="ongoing" />
@@ -261,11 +249,7 @@ export function RemoteControlAction(props: RemoteControlActionProps): React.JSX.
           <p style={styles.secondary}>{t('pairedAnother')}</p>
         </div>}
         {error !== undefined && <>
-          <p role="alert" style={styles.reason}>{summary}</p>
-          {error.trim() && summary !== error && <details>
-            <summary style={styles.disclosure}>{t('errorDetails')}</summary>
-            <pre style={styles.log} tabIndex={0} aria-label={t('errorDetails')}>{error}</pre>
-          </details>}
+          <PairingError message={error} t={t} />
           {!failedToStart && <div style={styles.actions}>{retry}</div>}
         </>}
         {url !== undefined && <div style={styles.qr}>

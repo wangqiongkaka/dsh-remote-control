@@ -14,7 +14,10 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   Button: ({ children, onClick, disabled, 'aria-label': label }: {
     children: ReactNode; onClick: () => void; disabled: boolean; 'aria-label': string
   }) => createElement('button', { onClick, disabled, 'aria-label': label }, children),
-  Input: ({ value }: { value: string }) => createElement('input', { value, readOnly: true }),
+  Input: 'input',
+  IconChevronLeftOutlineRegular: () => null,
+  IconChevronRightOutlineRegular: () => createElement('svg', { 'data-next': true }),
+  IconRefreshOutlineRegular: () => null,
   IconCheckOutlineRegular: () => null,
   IconCopyOutlineRegular: () => null,
   IconLinkOutlineRegular: () => null,
@@ -81,7 +84,9 @@ it('right-aligns the expanded sidebar phone entry and reserves room beside setti
     expect(getComputedStyle(entry).position).toBe('absolute')
     expect(getComputedStyle(entry).right).toBe('0px')
     expect(getComputedStyle(row).boxSizing).toBe('border-box')
-    expect(getComputedStyle(row).paddingRight).toBe('44px')
+    expect(getComputedStyle(row).paddingRight).toBe('82px')
+    const computer = mount.querySelector<HTMLButtonElement>('button[aria-label="computer.title"]')!
+    expect(getComputedStyle(computer).right).toBe('38px')
     expect(getComputedStyle(row.firstElementChild!).marginRight).not.toBe('44px')
     act(() => {
       root.render(createElement(RemoteControlAction as never, {
@@ -89,7 +94,7 @@ it('right-aligns the expanded sidebar phone entry and reserves room beside setti
       }))
     })
     expect(getComputedStyle(entry).position).not.toBe('absolute')
-    expect(getComputedStyle(row).paddingRight).not.toBe('44px')
+    expect(getComputedStyle(row).paddingRight).not.toBe('82px')
   } finally { document.body.append(mount); footer.remove() }
 })
 
@@ -129,6 +134,7 @@ it('hides the pairing control on the paired phone', async () => {
       }))
     })
     expect(document.querySelector('button[aria-label="title"]')).toBeNull()
+    expect(document.querySelector('button[aria-label="computer.title"]')).toBeNull()
     expect(status).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
   } finally { proxy.remove() }
@@ -138,6 +144,7 @@ afterEach(() => {
   act(() => { root.unmount() })
   mount.remove()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 it('shows a usable QR code on each open while a phone remains paired', async () => {
@@ -280,4 +287,156 @@ it('stops showing the startup spinner and offers retry when the tunnel times out
   expect(document.querySelector('[role="status"]')).toBeNull()
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('SSH tunnel startup timeout')
   expect(document.querySelector('[role="dialog"] > button:last-child')?.textContent).toBe('retry')
+})
+
+const remote = { origin: 'https://203.0.113.10:8443', name: '书房工作站' }
+const local = { origin: 'https://203.0.113.10', name: '本地电脑' }
+const desktopUrl = remote.origin + '/?desktop=' + 'a'.repeat(43)
+const list = { ...local, computers: [remote] }
+
+it('opens a paired desktop in DSH, accepts readiness only from that frame, and returns locally', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ url: desktopUrl }))
+  vi.stubGlobal('fetch', fetcher)
+  const draft = document.createElement('textarea')
+  draft.value = '本机未发送的草稿'
+  mount.before(draft)
+  try {
+    await click('[aria-label="computer.title"]')
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(remote.name)
+    expect(document.querySelector('.rc-computer-pick [data-next]')).not.toBeNull()
+    expect(start).not.toHaveBeenCalled()
+    await click('[aria-label="computer.open 书房工作站"]')
+    const frame = document.querySelector('iframe')!
+    expect(frame.src).toBe(desktopUrl)
+    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-top-navigation')
+    const ready = (origin: string, source: Window) => act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data: 'dsh-computer-ready', source, origin }))
+    })
+    ready(local.origin, frame.contentWindow!)
+    ready(remote.origin, window)
+    expect(document.body.textContent).toContain('computer.opening')
+    expect(frame.hidden).toBe(true)
+    ready(remote.origin, frame.contentWindow!)
+    expect(frame.hidden).toBe(false)
+    expect(document.body.textContent).not.toContain('computer.opening')
+    await click('[aria-label="computer.back"]')
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(draft.isConnected && draft.value).toBe('本机未发送的草稿')
+  } finally { draft.remove() }
+})
+
+it('keeps a way back and retries inside DSH if a desktop is offline', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(new Response('unreachable', { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ url: desktopUrl })))
+  await click('[aria-label="computer.title"]')
+  await click('[aria-label="computer.open 书房工作站"]')
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('computer.offline')
+  expect(document.querySelector('[aria-label="computer.back"]')).not.toBeNull()
+  await click('[aria-label="retry"]')
+  expect(document.querySelector('iframe')?.src).toBe(desktopUrl)
+  await click('[aria-label="computer.back"]')
+})
+
+it('offers a retry and a way back if the remote DSH never becomes ready', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ url: desktopUrl })))
+  await click('[aria-label="computer.title"]')
+  await click('[aria-label="computer.open 书房工作站"]')
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+  expect(document.querySelector('iframe')).toBeNull()
+  expect(document.querySelector('[aria-label="retry"]')).not.toBeNull()
+  await click('[aria-label="computer.back"]')
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+})
+
+it('asks before revoking a computer and leaves the phone control alone', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ ...local, computers: [], notified: true }))
+  vi.stubGlobal('fetch', fetcher)
+  await click('[aria-label="computer.title"]')
+  const remove = document.querySelector<HTMLButtonElement>('[aria-label="computer.remove 书房工作站"]')!
+  expect(getComputedStyle(remove).whiteSpace).toBe('nowrap')
+  expect(getComputedStyle(remove).flexShrink).toBe('0')
+  await click('[aria-label="computer.remove 书房工作站"]')
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('computer.confirm')
+  expect(fetcher).toHaveBeenCalledOnce()
+  await click('[aria-label="computer.remove"]')
+  expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ action: 'unpairComputer', origin: remote.origin })
+  expect(document.body.textContent).not.toContain(remote.name)
+  expect(stop).not.toHaveBeenCalled()
+})
+
+it('pastes only a computer invitation and shows the newly paired computer', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ ...local, computers: [] }))
+    .mockResolvedValueOnce(Response.json(list))
+  vi.stubGlobal('fetch', fetcher)
+  await click('[aria-label="computer.title"]')
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="computer.link"]')!
+  const url = remote.origin + '/#computer=' + 'a'.repeat(43)
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, url)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('[aria-label="computer.pair"]')
+  expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({ action: 'pairComputer', url })
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).not.toBeNull()
+  expect(document.body.textContent).not.toContain(url)
+})
+
+it('restores a pending invitation when reopening the dialog and can cancel it', async () => {
+  const url = local.origin + '/#computer=' + 'a'.repeat(43)
+  const waiting = { ...local, computers: [], url, expiresAt: Date.now() + 30_000 }
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ ...local, computers: [] }))
+    .mockResolvedValueOnce(Response.json(waiting)).mockResolvedValueOnce(Response.json(waiting))
+    .mockResolvedValueOnce(Response.json({ ...local, computers: [] }))
+  vi.stubGlobal('fetch', fetcher)
+  await click('[aria-label="computer.title"]')
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(url)
+  await click('[aria-label="close"]')
+  await click('[aria-label="computer.title"]')
+  expect(document.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(url)
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector('input[readonly]')).toBeNull()
+  expect(fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).action))
+    .toEqual(['computers', 'inviteComputer', 'computers', 'cancelComputer'])
+  expect(start).not.toHaveBeenCalled()
+})
+
+it('offers to regenerate an expired local invitation even with other computers paired', async () => {
+  const waiting = { ...list, url: local.origin + '/#computer=' + 'a'.repeat(43), expiresAt: Date.now() + 1000 }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(waiting))
+    .mockResolvedValueOnce(Response.json(list)))
+  await click('[aria-label="computer.title"]')
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('computer.inviteExpired')
+  expect(document.querySelector('[role="dialog"] > button:last-child')?.textContent).toBe('computer.invite')
+})
+
+it('reports the local SSH port and allows a new invitation after a tunnel failure', async () => {
+  const data = { ...local, computers: [] }
+  const message = 'SSH tunnel exited (255) — remote port forwarding failed for listen port 18081'
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(data))
+    .mockResolvedValueOnce(new Response(message, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ...data, url: local.origin + '/#computer=' + 'a'.repeat(43), expiresAt: Date.now() + 60_000 })))
+  await click('[aria-label="computer.title"]')
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('forwardFailed:18081')
+  expect(document.querySelector('details')?.textContent).toContain(message)
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector('input[readonly]')).not.toBeNull()
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+})
+
+it('does not expose local management or a nested switcher in a remote desktop', async () => {
+  const marker = document.createElement('meta')
+  marker.setAttribute('data-dsh-remote-computer', '')
+  document.head.append(marker)
+  try {
+    act(() => { root.render(createElement(RemoteControlAction as never, { t: (key: string) => key, wide: true })) })
+    expect(mount.querySelector('button')).toBeNull()
+  } finally { marker.remove() }
 })

@@ -1,7 +1,7 @@
-/** Paired mobile access to an existing DSH Web process through a managed SSH reverse tunnel. */
+/** Paired phone and computer access to DSH Web through a managed SSH reverse tunnel. */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import {
   createServer, request as httpRequest, STATUS_CODES,
@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { DEFAULT_AGENT_BOARD_ROWS, phoneDocument, remoteErrorDocument } from './phone-document.ts'
+import { computerPairs, COMPUTER_ROUTE, equalToken } from './computers.ts'
 import { remoteBrowser } from './remote-browser.ts'
 import { computerFiles } from './remote-files.ts'
 import { notificationSettings, pushBark, watchSessions, type BarkConfig } from './notify.ts'
@@ -52,7 +53,7 @@ export interface Config {
   phoneSilenceMs: number
   /** Maximum visible rows in the phone Agent board list before scrolling inside. */
   agentBoardRows: number
-  /** This computer's name in the phone's computer switcher; defaults to the host name. */
+  /** This computer's name in switchers; defaults to the host name. */
   machineName?: string
   /** Chromium-based browser that opens links on this computer; defaults to an installed Chrome, Edge or Chromium. */
   browserBinary?: string
@@ -86,7 +87,7 @@ export const Config: z<Config> = z.object({
 /** Public proxy plus the upgraded sockets `closeAllConnections()` does not reach. */
 interface Proxy {
   server: Server
-  sockets: Set<Duplex>
+  closeStreams: () => void
 }
 
 interface Tunnel {
@@ -95,6 +96,9 @@ interface Tunnel {
   proxy: Proxy & {
     invite: (refresh?: boolean) => Invitation
     paired: () => boolean
+    phoneInvitationUntil: () => number
+    disconnect: (origin: string) => void
+    disconnectPhone: () => void
     /** Access expiry, -1 for unlimited access, or 0 while nobody is paired. */
     pairedUntil: () => number
   }
@@ -184,17 +188,16 @@ function pairingFile(): string {
 }
 
 /** The stored pairing while it still grants access. */
-function loadPairing(): Pairing | undefined {
+function loadPairing(file: string): Pairing | undefined {
   try {
-    const value: unknown = JSON.parse(readFileSync(pairingFile(), 'utf8'))
+    const value: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (record(value) && typeof value.hash === 'string' && typeof value.expiresAt === 'number'
       && (value.expiresAt === -1 || Date.now() < value.expiresAt)) return { hash: value.hash, expiresAt: value.expiresAt }
   } catch { /* never paired, stopped, or unreadable */ }
   return undefined
 }
 
-function savePairing(pairing: Pairing | undefined): void {
-  const file = pairingFile()
+function savePairing(file: string, pairing: Pairing | undefined): void {
   if (pairing === undefined) { rmSync(file, { force: true }); return }
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   rmSync(file, { force: true })
@@ -203,13 +206,6 @@ function savePairing(pairing: Pairing | undefined): void {
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('base64url')
-}
-
-function equalToken(actual: string | undefined, expected: string): boolean {
-  if (actual === undefined) return false
-  const a = Buffer.from(actual)
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /** Present an admitted request to DSH as its own loopback browser. */
@@ -224,9 +220,12 @@ function loopbackHeaders(headers: IncomingHttpHeaders, port: number, dshCookie: 
 
 /** Largest HTML document worth rewriting; anything bigger streams through untouched. */
 const HTML_LIMIT = 512 * 1024
+const DESKTOP_PARENTS = 'frame-ancestors dsh-app://app http://127.0.0.1:* http://localhost:* https://localhost:*'
 
-/** Forward a document with the narrow-screen layer after `<head>`. */
-function sendHtml(reply: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, agentBoardRows: number): void {
+/** Mark the remote layout before the DSH client starts. */
+function sendHtml(
+  reply: IncomingMessage, res: ServerResponse, headers: IncomingHttpHeaders, agentBoardRows: number, desktop: boolean,
+): void {
   const chunks: Buffer[] = []
   let size = 0
   let streamed = false
@@ -254,7 +253,9 @@ function sendHtml(reply: IncomingMessage, res: ServerResponse, headers: Incoming
       return
     }
     const body = Buffer.concat(chunks).toString('utf8')
-    const out = Buffer.from(phoneDocument(body, { agentBoardRows }), 'utf8')
+    const out = Buffer.from(desktop
+      ? body.replace(/<head[^>]*>/iu, '$&<meta data-dsh-remote-computer>')
+      : phoneDocument(body, { agentBoardRows }), 'utf8')
     const rewritten: IncomingHttpHeaders = { ...headers, 'content-length': String(out.length) }
     delete rewritten['transfer-encoding']
     res.writeHead(reply.statusCode ?? 502, rewritten)
@@ -264,7 +265,7 @@ function sendHtml(reply: IncomingMessage, res: ServerResponse, headers: Incoming
 
 /** Forward an admitted browser request to the existing loopback Web server. */
 function forward(
-  req: IncomingMessage, res: ServerResponse, port: number, dshCookie: string, agentBoardRows: number,
+  req: IncomingMessage, res: ServerResponse, port: number, dshCookie: string, agentBoardRows: number, desktop: boolean,
 ): void {
   const headers = { ...req.headers }
   for (const field of req.headers.connection?.split(',') ?? []) delete headers[field.trim().toLowerCase()]
@@ -286,7 +287,11 @@ function forward(
     delete responseHeaders['set-cookie']
     delete responseHeaders.connection
     if (req.method === 'GET' && String(reply.headers['content-type'] ?? '').includes('text/html')) {
-      sendHtml(reply, res, responseHeaders, agentBoardRows)
+      if (desktop) {
+        const policy = responseHeaders['content-security-policy']
+        responseHeaders['content-security-policy'] = policy ? policy + ', ' + DESKTOP_PARENTS : DESKTOP_PARENTS
+      }
+      sendHtml(reply, res, responseHeaders, agentBoardRows, desktop)
       return
     }
     res.writeHead(reply.statusCode ?? 502, responseHeaders)
@@ -394,25 +399,65 @@ function remoteFailure(
   }).end(remoteErrorDocument(reason, others))
 }
 
-/** The name the phone's computer switcher shows for this computer. */
+/** The display name sent to other devices. */
 function machineName(config: Config): string {
   return config.machineName ?? (hostname().replace(/\.local$/u, '').slice(0, MACHINE_NAME_LIMIT) || 'DSH')
 }
 
-/** Pair one phone, then proxy all DSH Web routes through a revocable cookie. */
-function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, config: Config) {
+/** Each controller owns its streams so revocation never interrupts another one. */
+function streams() {
   const sockets = new Set<Duplex>()
   const responses = new Set<ServerResponse>()
+  const close = (): void => {
+    for (const socket of sockets) socket.destroy()
+    for (const response of responses) response.destroy()
+  }
+  return { sockets, responses, close }
+}
+
+/** The phone and each paired computer use separate browser credentials. */
+function browserProxy(
+  baseUrl: string, dshPort: number, dshCookie: string, config: Config,
+  phoneFile: string, computers: ReturnType<typeof computerPairs>,
+) {
+  const phone = streams()
+  const desktops = new Map<string, {
+    ticket: string; expiresAt: number; hash: string; streams: ReturnType<typeof streams>
+  }>()
+  const grant = (origin: string): string => {
+    const access = desktops.get(origin) ?? { ticket: '', expiresAt: 0, hash: '', streams: streams() }
+    access.ticket = randomBytes(32).toString('base64url')
+    access.expiresAt = Date.now() + 30_000
+    desktops.set(origin, access)
+    return access.ticket
+  }
+  const closeStreams = (): void => {
+    phone.close()
+    for (const access of desktops.values()) access.streams.close()
+    desktops.clear()
+  }
+  const disconnect = (origin: string): void => {
+    desktops.get(origin)?.streams.close()
+    desktops.delete(origin)
+  }
   let ticket = ''
   // Only the hash is kept, so the stored pairing cannot be replayed as the phone's cookie.
-  const restored = loadPairing()
+  const restored = loadPairing(phoneFile)
   let browserHash = restored?.hash ?? ''
   let inviteExpiresAt = 0
   let browserExpiresAt = restored === undefined ? 0 : restored.expiresAt === -1 ? Infinity : restored.expiresAt
   let used = false
   const paired = (): boolean => browserHash !== '' && Date.now() < browserExpiresAt
+  const disconnectPhone = (): void => {
+    ticket = ''
+    inviteExpiresAt = 0
+    browserHash = ''
+    browserExpiresAt = 0
+    phone.close()
+  }
   const base = new URL(baseUrl)
   const port = publicPort(base)
+  const desktopCookie = '__Host-dsh-computer-' + String(port)
   // Cookies ignore ports, so computers sharing one public host each need their own credential name.
   // Port 443 keeps the original name, so a phone paired before stays paired.
   const credential = port === 443 ? 'dsh-remote-control' : 'dsh-remote-control-' + String(port)
@@ -450,17 +495,22 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
     const url = new URL(req.url, baseUrl)
     return url.origin === origin ? url : undefined
   }
-  /** Status refusing a paired-browser request, or undefined when it may reach DSH. */
-  const refuse = (req: IncomingMessage, url: URL): number | undefined => {
+  const admit = (req: IncomingMessage, url: URL): number | ReturnType<typeof streams> => {
     // Other computers on this host are same-site (ports do not count): like any other site, their
     // pages may only open this computer's home page, never call it with this phone's credential.
     const site = req.headers['sec-fetch-site']
     if ((site === 'cross-site' || site === 'same-site') && (req.method !== 'GET' || url.pathname !== '/')) return 403
+    const desktop = cookieValue(req.headers.cookie, desktopCookie)
+    if (desktop) {
+      const hash = tokenHash(desktop)
+      for (const access of desktops.values()) {
+        if (equalToken(hash, access.hash)) return url.pathname === '/api/remote-control' ? 403 : access.streams
+      }
+    }
     const browserToken = presented(req)
     if (Date.now() >= browserExpiresAt || browserToken === undefined
       || !equalToken(tokenHash(browserToken), browserHash)) return 401
-    if (url.pathname === '/api/remote-control') return 403
-    return undefined
+    return url.pathname === '/api/remote-control' ? 403 : phone
   }
   const server = createServer((req, res) => {
     const url = target(req)
@@ -468,6 +518,31 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       if (req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html')) {
         remoteFailure(res, 403, '请求来源不符合远程入口要求，请直接用手机浏览器打开二维码链接。')
       } else res.writeHead(403).end()
+      return
+    }
+    if (url.pathname === COMPUTER_ROUTE) {
+      void computers.receive(req, res, grant)
+      return
+    }
+    if (url.searchParams.has('desktop')) {
+      const code = url.searchParams.get('desktop')
+      const access = code && [...desktops.values()].find(item => equalToken(code, item.ticket))
+      if (req.method !== 'GET' || url.pathname !== '/' || url.searchParams.size !== 1
+        || !access || Date.now() >= access.expiresAt) {
+        res.writeHead(401, { 'cache-control': 'no-store' }).end()
+        return
+      }
+      access.ticket = ''
+      access.streams.close()
+      const value = randomBytes(32).toString('base64url')
+      access.hash = tokenHash(value)
+      // Start a same-origin navigation after load. A 303 retains the cross-site initiator.
+      const nonce = randomBytes(16).toString('base64url')
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+        'content-security-policy': `default-src 'none'; base-uri 'none'; script-src 'nonce-${nonce}'; ${DESKTOP_PARENTS}`,
+        'set-cookie': desktopCookie + '=' + value + '; Path=/; HttpOnly; Secure; SameSite=None; Partitioned',
+      }).end(`<!doctype html><body><script nonce="${nonce}">window.addEventListener("load",()=>location.replace("/"))</script>`)
       return
     }
     if (url.searchParams.has('pair')) {
@@ -481,7 +556,7 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       if (used || Date.now() >= inviteExpiresAt || invalid) {
         // A spent QR may still be on screen before the desktop polls. Reopening it in the
         // paired browser uses its existing access; the invitation still admits nobody else.
-        if (refuse(req, url) === undefined) {
+        if (admit(req, url) === phone) {
           res.writeHead(303, {
             'cache-control': 'no-store', 'referrer-policy': 'no-referrer', location: '/',
           }).end()
@@ -497,11 +572,10 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       browserExpiresAt = config.browserTtlMs === 0 ? Infinity : Date.now() + config.browserTtlMs
       // Without the record this phone still works; it only has to pair again after a reload.
       try {
-        savePairing({ hash: browserHash, expiresAt: browserExpiresAt === Infinity ? -1 : browserExpiresAt })
+        savePairing(phoneFile, { hash: browserHash, expiresAt: browserExpiresAt === Infinity ? -1 : browserExpiresAt })
       } catch { /* unwritable DSH home */ }
       // Replace only admitted old-phone streams; the new pairing response must remain open.
-      for (const socket of sockets) socket.destroy()
-      for (const response of responses) response.destroy()
+      phone.close()
       res.writeHead(303, {
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
@@ -510,8 +584,9 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       }).end()
       return
     }
-    const status = refuse(req, url)
-    if (status !== undefined) {
+    const viewer = admit(req, url)
+    if (typeof viewer === 'number') {
+      const status = viewer
       if (req.method === 'GET' && url.pathname === '/') {
         fail(req, res, status, presented(req) === undefined
           ? '浏览器未提供访问凭据，请允许保存网站数据，并在同一手机浏览器里重新扫码。'
@@ -525,25 +600,26 @@ function browserProxy(baseUrl: string, dshPort: number, dshCookie: string, confi
       return
     }
     // Admitted, so the presented cookie is the credential itself.
-    const cookies = config.browserTtlMs === 0 ? [browserCookie(presented(req) ?? '')] : []
+    const cookies = viewer === phone && config.browserTtlMs === 0 ? [browserCookie(presented(req) ?? '')] : []
     // Each page load lists this computer for the phone's switcher on every port of the host.
-    if (req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html')) {
+    if (viewer === phone && req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html')) {
       cookies.push(machinesCookie(withMachine(
         parseMachines(cookieValue(req.headers.cookie, MACHINES_COOKIE)), port, machineName(config))))
     }
     if (cookies.length > 0) res.setHeader('set-cookie', cookies)
-    responses.add(res)
-    res.once('close', () => { responses.delete(res) })
-    forward(req, res, dshPort, dshCookie, config.agentBoardRows)
+    viewer.responses.add(res)
+    res.once('close', () => { viewer.responses.delete(res) })
+    forward(req, res, dshPort, dshCookie, config.agentBoardRows, viewer !== phone)
   })
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => { socket.destroy() })
     const url = target(req)
-    const status = url === undefined || req.headers.upgrade?.toLowerCase() !== 'websocket' ? 403 : refuse(req, url)
-    if (status === undefined) tunnel(req, socket, head, dshPort, dshCookie, sockets, config.phoneSilenceMs)
-    else refuseUpgrade(socket, status)
+    const viewer = url === undefined || req.headers.upgrade?.toLowerCase() !== 'websocket' ? 403 : admit(req, url)
+    if (typeof viewer === 'number') refuseUpgrade(socket, viewer)
+    else tunnel(req, socket, head, dshPort, dshCookie, viewer.sockets, config.phoneSilenceMs)
   })
-  return { server, sockets, invite, paired, pairedUntil }
+  return { server, closeStreams, disconnect, disconnectPhone, invite, paired, pairedUntil,
+    phoneInvitationUntil: () => used ? 0 : inviteExpiresAt }
 }
 
 async function listen(server: Server): Promise<number> {
@@ -603,8 +679,8 @@ async function stopChild(child: ChildProcess, exited: Promise<void>, timeoutMs: 
   await settled(exited, timeoutMs)
 }
 
-async function closeProxy({ server, sockets }: Proxy): Promise<void> {
-  for (const socket of sockets) socket.destroy()
+async function closeProxy({ server, closeStreams }: Proxy): Promise<void> {
+  closeStreams()
   if (!server.listening) return
   const closed = new Promise<void>((resolve) => { server.close(() => { resolve() }) })
   server.closeAllConnections()
@@ -612,9 +688,11 @@ async function closeProxy({ server, sockets }: Proxy): Promise<void> {
 }
 
 export function apply(ctx: Context, config: Config): void {
+  const phoneFile = pairingFile()
   let active: Tunnel | undefined
   let disposed = false
   let recoveryEpoch = 0
+  let deferredStop: ReturnType<typeof setTimeout> | undefined
   let operation: Promise<void> = Promise.resolve()
   const serialize = <T>(run: () => Promise<T>): Promise<T> => {
     const result = operation.then(run)
@@ -623,20 +701,36 @@ export function apply(ctx: Context, config: Config): void {
   }
   const stop = async (): Promise<void> => {
     recoveryEpoch++
+    clearTimeout(deferredStop)
+    computers.cancel()
     const current = active
     active = undefined
     if (current === undefined) return
     await closeProxy(current.proxy)
     await stopChild(current.child, current.exited, config.stopTimeoutMs)
   }
+  const stopIfIdle = async (): Promise<void> => {
+    clearTimeout(deferredStop)
+    const phone = active ? active.proxy.paired() : loadPairing(phoneFile) !== undefined
+    if (phone || computers.hasPairs() || computers.state().url) return
+    // Revoking a computer must not interrupt a phone that's about to scan its QR.
+    const remaining = (active?.proxy.phoneInvitationUntil() ?? 0) - Date.now()
+    if (remaining > 0) deferredStop = setTimeout(checkIdle, remaining).unref()
+    else await stop()
+  }
+  const checkIdle = (): void => { void serialize(stopIfIdle) }
+  const computers = computerPairs(dirname(phoneFile), config.ssh?.publicUrl, machineName(config), config.invitationTtlMs,
+    origin => active?.proxy.disconnect(origin), checkIdle)
   // The tunnel serves every Workspace; a paired phone stays connected when the desktop changes Workspace.
   const start = async (workspaceId?: string, refresh = false): Promise<Invitation & { workspaceId?: string }> => {
-    if (workspaceId === undefined) return open(refresh)
-    if (ctx.workspaceRegistry.get(workspaceId as WorkspaceId) === undefined) throw new Error('Unknown workspace')
-    return { ...await open(refresh), workspaceId }
+    if (workspaceId !== undefined && ctx.workspaceRegistry.get(workspaceId as WorkspaceId) === undefined) {
+      throw new Error('Unknown workspace')
+    }
+    const invitation = (await open()).invite(refresh)
+    return workspaceId === undefined ? invitation : { ...invitation, workspaceId }
   }
-  const open = async (refresh = false): Promise<Invitation> => {
-    if (active !== undefined) return active.proxy.invite(refresh)
+  const open = async (): Promise<Tunnel['proxy']> => {
+    if (active !== undefined) return active.proxy
     const ssh = config.ssh ?? undefined
     if (ssh === undefined) throw new Error('SSH tunnel is not configured')
     const baseUrl = sshPublicUrl(ssh)
@@ -644,7 +738,7 @@ export function apply(ctx: Context, config: Config): void {
     // `port` is undefined until the listener binds; the tunnel cannot forward to an unbound server.
     if (port === undefined) throw new Error('DSH Web server has not bound a port')
     const dshCookie = await localCookie(ctx, port)
-    const pairing = browserProxy(baseUrl, port, dshCookie, config)
+    const pairing = browserProxy(baseUrl, port, dshCookie, config, phoneFile, computers)
     const proxyPort = await listen(pairing.server)
     const child = spawnTunnel(ssh, proxyPort)
     let sshReady = false
@@ -683,7 +777,7 @@ export function apply(ctx: Context, config: Config): void {
       while (Date.now() < deadline && exitReason === undefined) {
         if (sshReady) {
           active = { child, exited, proxy: pairing }
-          return pairing.invite()
+          return pairing
         }
         await new Promise(resolve => setTimeout(resolve, 250))
       }
@@ -694,12 +788,12 @@ export function apply(ctx: Context, config: Config): void {
       throw error
     }
   }
-  // Keep recovering across network changes while the phone's pairing still grants access.
+  // Keep recovering across network changes while any device is paired.
   const restore = async (epoch: number): Promise<void> => {
     while (!disposed && epoch === recoveryEpoch) {
       try {
         await serialize(async () => {
-          if (!disposed && epoch === recoveryEpoch && loadPairing() !== undefined) await open()
+          if (!disposed && epoch === recoveryEpoch && (computers.hasPairs() || loadPairing(phoneFile) !== undefined)) await open()
         })
         return
       } catch { /* not ready yet */ }
@@ -707,14 +801,14 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
   const bark = config.bark ?? undefined
-  const notifications = notificationSettings(join(dirname(pairingFile()), 'notifications.json'))
+  const notifications = notificationSettings(join(dirname(phoneFile), 'notifications.json'))
   if (bark !== undefined) watchSessions(ctx, (notice) => {
     if (notifications.allows(notice.sessionId, notice.kind)) void pushBark(bark, notice, config.ssh?.publicUrl)
   })
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/remote-control/notifications', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: notifications.fetch,
   }), 'remote-control: session notifications')
-  const browser = remoteBrowser(join(dirname(pairingFile()), 'browser'), config.browserBinary)
+  const browser = remoteBrowser(join(dirname(phoneFile), 'browser'), config.browserBinary)
   ctx.effect(() => () => browser.close(), 'remote-control: computer browser shutdown')
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/remote-control/browser', methods: ['GET', 'POST'], requestBody: 'buffered', fetch: browser.fetch,
@@ -732,14 +826,48 @@ export function apply(ctx: Context, config: Config): void {
       try { body = await request.json() } catch { return new Response('Invalid JSON', { status: 400 }) }
       if (!record(body)) return new Response('Invalid request', { status: 400 })
       try {
+        if (body.action === 'computers') return Response.json(computers.state())
+        if (body.action === 'openComputer' && typeof body.origin === 'string') {
+          return Response.json(await computers.open(body.origin))
+        }
+        if (body.action === 'inviteComputer') return Response.json(await serialize(async () => {
+          await open()
+          return computers.invite()
+        }))
+        if (body.action === 'pairComputer' && typeof body.url === 'string') {
+          const link = body.url
+          await serialize(async () => {
+            const wasOpen = active !== undefined
+            try { await computers.pair(link, open) }
+            catch (error) { if (!wasOpen && active) await stopIfIdle(); throw error }
+          })
+          return Response.json(computers.state())
+        }
+        if (body.action === 'cancelComputer') {
+          await serialize(async () => { computers.cancel(); await stopIfIdle() })
+          return Response.json(computers.state())
+        }
+        if (body.action === 'unpairComputer' && typeof body.origin === 'string') {
+          const address = body.origin
+          const notified = await serialize(async () => {
+            const removed = await computers.unpair(address)
+            await stopIfIdle()
+            return removed
+          })
+          return Response.json({ ...computers.state(), notified })
+        }
         if ((body.action === 'start' || body.action === 'refresh')
           && (body.workspaceId === undefined || typeof body.workspaceId === 'string')) {
           return Response.json(await serialize(() => start(body.workspaceId as string | undefined, body.action === 'refresh')))
         }
         if (body.action === 'stop') {
-          // Stopping revokes the phone; a reload or DSH exit only closes the tunnel.
-          await serialize(async () => { await stop(); savePairing(undefined); await browser.close() })
-          return Response.json({ active: false })
+          await serialize(async () => {
+            active?.proxy.disconnectPhone()
+            savePairing(phoneFile, undefined)
+            await stopIfIdle()
+            await browser.close()
+          })
+          return Response.json({ active: active !== undefined })
         }
         return new Response('Invalid request', { status: 400 })
       } catch (error) {
@@ -749,7 +877,7 @@ export function apply(ctx: Context, config: Config): void {
   }), 'remote-control: local control route')
   ctx.effect(() => () => { disposed = true; return serialize(stop) }, 'remote-control: tunnel shutdown')
   // A reload or DSH restart closes the tunnel, usually while nobody is at the desktop to reopen it.
-  // Reopen it for a phone that is still paired. The previous instance may still hold the remote
+  // Reopen it for paired devices. The previous instance may still hold the remote
   // port or the network may still be coming up, so retry while the pairing is valid.
   if (config.ssh !== undefined) void restore(recoveryEpoch)
 }

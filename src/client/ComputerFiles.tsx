@@ -7,7 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { ComputerDirectory, ComputerFile } from '../remote-files.ts'
 import { NS } from './locales.ts'
-import { NARROW, proxiedFrame } from './SidebarToggle.tsx'
+import { NARROW, computerFrame, proxiedFrame } from './SidebarToggle.tsx'
 
 interface Selection {
   path: string
@@ -26,7 +26,7 @@ interface Picker {
 type ComposerInput = SessionInput & { readonly actions: InputActions }
 
 export function registerComputerDirectories(ctx: Context): void {
-  if (!proxiedFrame()) return
+  if (!proxiedFrame() && !computerFrame()) return
   for (const name of ['sidebar.workspaces.directoryFlow', 'conversation.hero.workspace.directoryFlow'] as const) {
     ctx.slots.inject(name, () => ctx.slots.register({ name, priority: -10, locale: NS }, ComputerDirectoryFlow))
   }
@@ -72,7 +72,7 @@ export function registerComputerFiles(ctx: Context): void {
       const nativePicker = inputs.pickFiles.bind(inputs)
       // All host File actions share this hub. Keep its intake guards and native upload flow.
       const pickFiles = (sessionId: SessionId): void => {
-        if (!active || !proxiedFrame()) return nativePicker(sessionId)
+        if (!active || (!proxiedFrame() && !computerFrame())) return nativePicker(sessionId)
         const actx = sessions.scope(sessionId)
         if (actx === undefined || !inputs.canPickFiles(sessionId)
           || sessions.list.getSnapshot().byId[sessionId]?.origin === 'subagent') return nativePicker(sessionId)
@@ -141,7 +141,9 @@ export function ComputerFiles({ picker, t }: PropsLocale<typeof NS> & InjectFace
 function FileDialog({ selection, t }: { selection: Selection; t: PropsLocale<typeof NS>['t'] }): React.JSX.Element {
   const [remote, setRemote] = useState(false)
   const [error, setError] = useState('')
-  return <Modal open onClose={selection.close} title={t(remote ? 'files.title' : 'files.sourceDescription')} closeLabel={t('close')}
+  const desktop = computerFrame()
+  const source = desktop ? 'computer.files' : 'files.sourceDescription'
+  return <Modal open onClose={selection.close} title={t(remote ? 'files.title' : source)} closeLabel={t('close')}
     description={remote ? t('files.description') : ''}>
     {remote ? <FileBrowser path={selection.path} pickFile={file => {
       if (!selection.pick(file)) return false
@@ -150,7 +152,7 @@ function FileDialog({ selection, t }: { selection: Selection; t: PropsLocale<typ
     }} t={t} /> : <div style={{ display: 'grid', gap: 12 }}>
       <Button type="button" variant="outline" style={{ minHeight: 44 }} onClick={event => {
         if (!selection.local(event.currentTarget.closest('[role="dialog"]')?.getBoundingClientRect())) setError(t('files.changed'))
-      }}>{t('files.local')}</Button>
+      }}>{t(desktop ? 'computer.localFiles' : 'files.local')}</Button>
       <Button type="button" variant="outline" style={{ minHeight: 44 }} onClick={() => {
         if (selection.available()) setRemote(true)
         else setError(t('files.changed'))

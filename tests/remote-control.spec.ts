@@ -963,7 +963,7 @@ setInterval(() => {}, 1000)
         hostname: proxy.hostname, port: Number(proxy.port), path: '/api/remote.mux',
         headers: { ...headers, cookie, connection: 'Upgrade', upgrade: 'websocket' },
       })
-      outgoing.on('upgrade', (_reply, socket) => { socket.on('error', () => {}); resolve(socket) })
+      outgoing.on('upgrade', (_reply, socket) => { socket.on('error', () => {}); socket.resume(); resolve(socket) })
       outgoing.on('response', (reply) => { reply.resume(); reject(new Error('Upgrade refused: ' + String(reply.statusCode))) })
       outgoing.on('error', reject)
       outgoing.end()
@@ -1092,3 +1092,319 @@ it.skipIf(process.platform === 'win32')(
   expect(refused.body).not.toContain('<b>')
   expect((await phone('/', {})).body).not.toContain('切换到其他电脑')
 }, 20_000)
+
+/** Drive separate plugin instances through the same loopback transport as the SSH tests. */
+async function computers() {
+  directory = await mkdtemp(join(tmpdir(), 'dsh-computers-'))
+  const homes = new Map<string, string>()
+  const cleanup = new Set<() => void | Promise<void>>()
+  stop = async () => { for (const dispose of cleanup) await dispose() }
+  backend = createServer((req, res) => {
+    if (req.url === '/?token=launch') {
+      res.writeHead(303, { location: '/', 'set-cookie': 'dsh-session=signed; HttpOnly' }).end()
+    } else if (req.headers.cookie !== 'dsh-session=signed') res.writeHead(401).end()
+    else if (req.url === '/') res.writeHead(200, { 'content-type': 'text/html' }).end('<head></head><main>DSH</main>')
+    else res.end('connected')
+  })
+  backend.on('upgrade', (req, socket) => {
+    if (req.headers.cookie !== 'dsh-session=signed') { socket.destroy(); return }
+    socket.on('error', () => {})
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n')
+    socket.pipe(socket)
+  })
+  await new Promise<void>(resolve => { backend!.listen(0, '127.0.0.1', resolve) })
+  const port = (backend.address() as AddressInfo).port
+  const realFetch = globalThis.fetch
+  // Only the HTTPS relay is substituted. Both ends still use their actual HTTP servers.
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString())
+    if (url.protocol === 'http:') return realFetch(input, init)
+    const home = homes.get(url.origin)
+    if (!home) throw new Error('Unexpected relay')
+    const target = await readFile(join(home, 'ssh-target'), 'utf8')
+    const headers = Object.fromEntries(new Headers(init?.headers))
+    return new Promise((resolve, reject) => {
+      httpRequest(target + url.pathname + url.search, {
+        method: init?.method ?? 'GET', headers: { host: url.host, ...headers },
+      }, reply => {
+        const chunks: Buffer[] = []
+        reply.on('data', chunk => chunks.push(chunk))
+        reply.on('end', () => resolve(new Response(Buffer.concat(chunks), {
+          status: reply.statusCode!, headers: reply.headers as HeadersInit,
+        })))
+      }).on('error', reject).end(init?.body)
+    })
+  })
+  return async (name: string, publicPort: number, invitationTtlMs = 60_000) => {
+    const origin = new URL('https://203.0.113.10:' + publicPort).origin
+    const home = homes.get(origin) ?? await mkdtemp(join(directory!, name))
+    homes.set(origin, home)
+    const binary = await fakeSsh(home, sshForward, false)
+    let route!: ConnectionFetchRoute
+    const disposers: (() => void | Promise<void>)[] = []
+    const ctx = {
+      connection: {
+        authenticatedUrl: (url: string) => url + '?token=launch',
+        fetch: { register(value: ConnectionFetchRoute) {
+          if (value.path === '/api/remote-control') route = value
+          return () => {}
+        } },
+      },
+      webServer: { port },
+      effect(register: () => () => void | Promise<void>) { disposers.push(register()) },
+    }
+    process.env.DSH_HOME = home
+    apply(ctx as never as Context, {
+      machineName: name, browserTtlMs: 0, invitationTtlMs,
+      startupTimeoutMs: 5_000, stopTimeoutMs: 5_000, phoneSilenceMs: 60_000, agentBoardRows: 5,
+      ssh: { binary, destination: 'relay', publicUrl: origin, port: 22, remotePort: publicPort },
+    })
+    const unload = async () => {
+      for (const dispose of disposers.splice(0).reverse()) await dispose()
+      cleanup.delete(unload)
+    }
+    cleanup.add(unload)
+    const post = (action: string, args = {}) => route.fetch(new Request('http://localhost/api/remote-control', {
+      method: 'POST', body: JSON.stringify({ action, ...args }),
+    }))
+    const command = async (action: string, args = {}) => {
+      const response = await post(action, args)
+      expect(response.status, await response.clone().text()).toBe(200)
+      return response.json() as Promise<{ url: string; computers: { origin: string; name: string }[] }>
+    }
+    const stream = async (cookie: string) => {
+      const target = await readFile(join(home, 'ssh-target'), 'utf8')
+      return new Promise<Duplex>((resolve, reject) => {
+        const request = httpRequest(target + '/api/stream', { headers: {
+          cookie, origin, host: new URL(origin).host, upgrade: 'websocket', connection: 'Upgrade',
+        } })
+        request.on('upgrade', (_, socket) => { socket.on('error', () => {}); socket.resume(); resolve(socket) })
+        request.on('response', res => { res.resume(); reject(new Error('Upgrade rejected: ' + res.statusCode)) })
+        request.on('error', reject).end()
+      })
+    }
+    return { origin, home, unload, post, command, stream }
+  }
+}
+
+it.skipIf(process.platform === 'win32')('pairs two computers in both directions from one dedicated invitation', async () => {
+  const create = await computers()
+  const a = await create('书房', 443)
+  const b = await create('客厅', 8443)
+  expect((await a.command('computers')).computers).toEqual([])
+  await expect(readFile(join(a.home, 'ssh-target'))).rejects.toThrow()
+  const { url } = await b.command('inviteComputer')
+  expect(url).toMatch(/^https:\/\/203\.0\.113\.10:8443\/#computer=[\w-]{43}$/u)
+  await a.command('pairComputer', { url })
+  expect((await a.command('computers')).computers).toEqual([{ name: '客厅', origin: b.origin }])
+  expect((await b.command('computers')).computers).toEqual([{ name: '书房', origin: a.origin }])
+  expect((await a.post('pairComputer', { url })).status).toBe(409)
+  expect((await stat(join(b.home, 'dsh-remote-control', 'computers.json'))).mode & 0o777).toBe(0o600)
+  expect(await readFile(join(a.home, 'dsh-remote-control', 'computers.json'), 'utf8')).not.toContain(new URL(url).hash.slice(10))
+})
+
+it.skipIf(process.platform === 'win32')('opens both desktop sessions without using or replacing a phone cookie', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const phone = await fetch((await b.command('start')).url)
+  const mobile = phone.headers.get('set-cookie')!.split(';')[0]!
+  await a.command('pairComputer', { url: (await b.command('inviteComputer')).url })
+  for (const [local, remote] of [[a, b], [b, a]] as const) {
+    const { url } = await local.command('openComputer', { origin: remote.origin })
+    expect(new URL(url).origin).toBe(remote.origin)
+    const accepted = await fetch(url)
+    expect(accepted.status).toBe(200)
+    expect(accepted.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(accepted.headers.get('content-security-policy')).toContain('frame-ancestors')
+    const bootstrap = await accepted.text()
+    const nonce = /script-src 'nonce-([\w-]+)'/u.exec(accepted.headers.get('content-security-policy')!)?.[1]
+    expect(nonce).toBeTruthy()
+    expect(bootstrap).toContain('<script nonce="' + nonce + '">')
+    expect(bootstrap).toContain('addEventListener("load",()=>location.replace("/"))')
+    expect(bootstrap).not.toContain(new URL(url).searchParams.get('desktop'))
+    const authorization = accepted.headers.get('set-cookie')!
+    expect(authorization).toContain('HttpOnly; Secure; SameSite=None; Partitioned')
+    expect((await fetch(url)).status).toBe(401)
+    const cookie = authorization.split(';')[0]!
+    const page = await fetch(remote.origin, { headers: { cookie, accept: 'text/html', 'sec-fetch-site': 'same-origin' } })
+    expect(page.status).toBe(200)
+    expect(page.headers.get('content-security-policy')).toContain('frame-ancestors')
+    expect(page.headers.has('set-cookie')).toBe(false)
+    const html = await page.text()
+    expect(html).toContain('data-dsh-remote-computer')
+    expect(html).not.toContain('data-dsh-remote-control')
+    expect((await fetch(remote.origin + '/api/echo', { headers: { cookie } })).status).toBe(200)
+    for (const headers of [{ cookie, 'sec-fetch-site': 'same-site' }, { cookie, origin: local.origin }]) {
+      expect((await fetch(remote.origin + '/api/echo', { headers })).status).toBe(403)
+    }
+    expect((await fetch(remote.origin + '/api/remote-control', { headers: { cookie } })).status).toBe(403)
+    expect((await fetch(remote.origin + '/_dsh/computer', { method: 'POST', headers: { cookie } })).status).toBe(403)
+    expect((await fetch(local.origin + '/api/echo', { headers: { cookie } })).status).toBe(401)
+  }
+  expect((await fetch(b.origin + '/api/echo', { headers: { cookie: mobile } })).status).toBe(200)
+  expect((await a.post('openComputer', { origin: 'https://203.0.113.10:9443' })).status).toBe(409)
+})
+
+async function redeem(url: string) {
+  const response = await fetch(url)
+  expect(response.status).toBe(new URL(url).searchParams.has('desktop') ? 200 : 303)
+  return response.headers.get('set-cookie')!.split(';')[0]!
+}
+
+it.skipIf(process.platform === 'win32')('revokes only the selected controller and stops only the last tunnel', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const c = await create('三号', 9443)
+  const mobile = await redeem((await b.command('start')).url)
+  const phone = await b.stream(mobile)
+  const first = await b.command('inviteComputer')
+  await a.command('pairComputer', { url: first.url })
+  await c.command('pairComputer', { url: (await b.command('inviteComputer')).url })
+  const fromA = await redeem((await a.command('openComputer', { origin: b.origin })).url)
+  const fromC = await redeem((await c.command('openComputer', { origin: b.origin })).url)
+  const aStream = await b.stream(fromA)
+  const cStream = await b.stream(fromC)
+  const status = async (cookie: string) => (await fetch(b.origin + '/api/echo', { headers: { cookie } })).status
+  expect(phone.destroyed).toBe(false)
+  const replacement = await redeem((await b.command('refresh')).url)
+  await vi.waitFor(() => expect(phone.destroyed).toBe(true))
+  expect(await status(fromA)).toBe(200)
+  expect(await status(fromC)).toBe(200)
+  expect(await status(replacement)).toBe(200)
+  await b.command('stop')
+  expect(await status(replacement)).toBe(401)
+  expect(await status(fromA)).toBe(200)
+  expect(aStream.destroyed).toBe(false)
+  expect(cStream.destroyed).toBe(false)
+  const pending = (await a.command('openComputer', { origin: b.origin })).url
+  await a.command('unpairComputer', { origin: b.origin })
+  await vi.waitFor(() => expect(aStream.destroyed).toBe(true))
+  expect((await fetch(pending)).status).toBe(401)
+  expect(await status(fromA)).toBe(401)
+  expect(await status(fromC)).toBe(200)
+  expect(cStream.destroyed).toBe(false)
+  const echoed = once(cStream, 'data')
+  cStream.write('ping')
+  expect((await echoed)[0].toString()).toBe('ping')
+  expect((await b.command('computers')).computers).toEqual([{ name: '三号', origin: c.origin }])
+  await expect(readFile(join(a.home, 'ssh-target'))).rejects.toThrow()
+  await b.command('unpairComputer', { origin: c.origin })
+  await vi.waitFor(() => expect(cStream.destroyed).toBe(true))
+  for (const machine of [b, c]) {
+    await vi.waitFor(async () => { await expect(readFile(join(machine.home, 'ssh-target'))).rejects.toThrow() })
+    expect((await machine.command('computers')).computers).toEqual([])
+  }
+})
+
+it.skipIf(process.platform === 'win32')('restores desktop-only tunnels and keeps a phone when its last computer is removed', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  let b = await create('二号', 8443)
+  await a.command('pairComputer', { url: (await b.command('inviteComputer')).url })
+  const before = await redeem((await a.command('openComputer', { origin: b.origin })).url)
+  await b.unload()
+  b = await create('二号', 8443)
+  await vi.waitFor(async () => expect(await readFile(join(b.home, 'ssh-target'), 'utf8')).toContain('127.0.0.1'))
+  expect((await fetch(b.origin, { headers: { cookie: before } })).status).toBe(401)
+  await redeem((await a.command('openComputer', { origin: b.origin })).url)
+  const mobile = await redeem((await b.command('start')).url)
+  await b.command('unpairComputer', { origin: a.origin })
+  expect((await fetch(b.origin, { headers: { cookie: mobile } })).status).toBe(200)
+  expect((await a.command('computers')).computers).toEqual([])
+})
+
+it.skipIf(process.platform === 'win32')('rejects phone links, self-pairing, other relays, expired and cancelled invitations', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const { url } = await b.command('inviteComputer')
+  for (const bad of [url.replace('203.0.113.10', 'elsewhere.invalid'), url.replace(':8443', ''),
+    url.replace('https://', 'http://'), url.replace('https://', 'https://test@'),
+    url + '&extra', url.replace('#computer=', '?pair='), url.replace('/#', '/path#')]) {
+    expect((await a.post('pairComputer', { url: bad })).status).toBe(409)
+  }
+  await expect(readFile(join(a.home, 'ssh-target'))).rejects.toThrow()
+  const newer = await b.command('inviteComputer')
+  expect((await a.post('pairComputer', { url })).status).toBe(409)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() + 61_000)
+  expect((await a.post('pairComputer', { url: newer.url })).status).toBe(409)
+  vi.useRealTimers()
+  const cancelled = await b.command('inviteComputer')
+  await b.command('cancelComputer')
+  expect((await a.post('pairComputer', { url: cancelled.url })).status).toBe(409)
+  expect((await b.command('computers')).computers).toEqual([])
+  await expect(readFile(join(a.home, 'ssh-target'))).rejects.toThrow()
+  await expect(readFile(join(b.home, 'ssh-target'))).rejects.toThrow()
+})
+
+it.skipIf(process.platform === 'win32')('lets a genuine peer retry a failed callback without accepting a forged address', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const { url } = await b.command('inviteComputer')
+  const forged = await fetch(b.origin + '/_dsh/computer', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + new URL(url).hash.slice(10) },
+    body: JSON.stringify({ action: 'pair', origin: a.origin, name: '伪造', nonce: 'a'.repeat(43) }),
+  })
+  expect(forged.ok).toBe(false)
+  expect((await b.command('computers')).computers).toEqual([])
+  await a.command('pairComputer', { url })
+  expect((await b.command('computers')).computers).toEqual([{ name: '一号', origin: a.origin }])
+  expect(await b.command('computers')).not.toHaveProperty('url')
+})
+
+it.skipIf(process.platform === 'win32')('restores a local invitation and revokes an offline computer immediately', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const { url } = await b.command('inviteComputer')
+  expect((await b.command('computers')).url).toBe(url)
+  await a.command('pairComputer', { url })
+  const phone = await redeem((await b.command('start')).url)
+  const cookie = await redeem((await a.command('openComputer', { origin: b.origin })).url)
+  await a.unload()
+  expect(await b.command('unpairComputer', { origin: a.origin })).toMatchObject({ notified: false, computers: [] })
+  expect((await fetch(b.origin, { headers: { cookie } })).status).toBe(401)
+  expect((await fetch(b.origin, { headers: { cookie: phone } })).status).toBe(200)
+})
+
+it.skipIf(process.platform === 'win32')('keeps the other pending invitation usable when cancelling phone or computer pairing', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  const phone = await a.command('start')
+  await a.command('inviteComputer')
+  await a.command('cancelComputer')
+  await redeem(phone.url)
+  const { url } = await a.command('inviteComputer')
+  await a.command('stop')
+  await b.command('pairComputer', { url })
+  expect((await a.command('computers')).computers).toEqual([{ name: '二号', origin: b.origin }])
+})
+
+it.skipIf(process.platform === 'win32')('expires a desktop entry ticket after 30 seconds without revoking the pair', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  await a.command('pairComputer', { url: (await b.command('inviteComputer')).url })
+  const { url } = await a.command('openComputer', { origin: b.origin })
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() + 30_001)
+  expect((await fetch(url)).status).toBe(401)
+  await redeem((await a.command('openComputer', { origin: b.origin })).url)
+})
+
+it.skipIf(process.platform === 'win32')('closes the shared tunnel when the remaining phone invitation expires', async () => {
+  const create = await computers()
+  const a = await create('一号', 443, 1_000)
+  await a.command('start')
+  await a.command('inviteComputer')
+  await a.command('cancelComputer')
+  const target = join(a.home, 'ssh-target')
+  expect(await readFile(target, 'utf8')).toContain('127.0.0.1')
+  await vi.waitFor(async () => { await expect(readFile(target)).rejects.toThrow() }, { timeout: 3_000 })
+})

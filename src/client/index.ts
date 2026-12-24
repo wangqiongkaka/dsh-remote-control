@@ -7,8 +7,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { UiWorkspace } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import { command } from './Pairing.tsx'
 import { RemoteControlAction, type RemoteControlInjected } from './RemoteControlAction.tsx'
-import { NARROW, SidebarToggle, proxiedFrame, type SidebarToggleInjected } from './SidebarToggle.tsx'
+import { NARROW, SidebarToggle, computerFrame, proxiedFrame, type SidebarToggleInjected } from './SidebarToggle.tsx'
 import { SidebarDismiss, drawerOpen } from './SidebarDismiss.tsx'
 import { followKeyboard } from './keyboard.ts'
 import { applyDrawerSelection } from './drawer-style.ts'
@@ -35,19 +36,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 export const inject = ['slots', 'locale', 'layout']
 
-async function command(action: 'start' | 'stop' | 'refresh', workspaceId?: string): Promise<object> {
-  const response = await fetch('/api/remote-control', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action, workspaceId }),
-  })
-  if (!response.ok) throw new Error(await response.text())
-  const result: unknown = await response.json()
-  if (typeof result !== 'object' || result === null) throw new Error('Invalid remote-control response')
-  return result
-}
-
 export function apply(ctx: Context): void {
+  if (computerFrame() && window.parent !== window) window.parent.postMessage('dsh-computer-ready', '*')
   registerSessionLoading(ctx)
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'remote-control: dictionaries')
   registerComputerFiles(ctx)
@@ -154,7 +144,7 @@ export function apply(ctx: Context): void {
     order: 60,
     locale: NS,
     inject: (): RemoteControlInjected => ({
-      start: (workspaceId, refresh = false) => command(refresh ? 'refresh' : 'start', workspaceId).then((result) => {
+      start: (workspaceId, refresh = false) => command(refresh ? 'refresh' : 'start', { workspaceId }).then((result) => {
         if ('url' in result && typeof result.url === 'string'
           && 'expiresAt' in result && typeof result.expiresAt === 'number'
           && 'pairedUntil' in result && typeof result.pairedUntil === 'number') {
