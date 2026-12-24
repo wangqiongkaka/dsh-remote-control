@@ -440,3 +440,72 @@ it('does not expose local management or a nested switcher in a remote desktop', 
     expect(mount.querySelector('button')).toBeNull()
   } finally { marker.remove() }
 })
+
+it('grants clipboard-write to the remote iframe and ignores Escape once ready', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ url: desktopUrl }))
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ url: desktopUrl })))
+  await click('[aria-label="computer.title"]')
+  await click('[aria-label="computer.open 书房工作站"]')
+  const initial = document.querySelector('iframe')!
+  expect(initial.getAttribute('allow')).toContain('clipboard-write')
+  await click('[aria-label="close"]')
+  expect(document.querySelector('iframe')).toBeNull()
+  await click('[aria-label="computer.title"]')
+  await click('[aria-label="computer.open 书房工作站"]')
+  const frame = document.querySelector('iframe')!
+  act(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: 'dsh-computer-ready', source: frame.contentWindow!, origin: remote.origin,
+    }))
+  })
+  expect(frame.hidden).toBe(false)
+  await click('[aria-label="close"]')
+  expect(document.querySelector('iframe')).toBe(frame)
+  await click('[aria-label="computer.back"]')
+  expect(document.querySelector('iframe')).toBeNull()
+})
+
+it('shows specific messages for limit, expired and saveFailed pairing errors', async () => {
+  const url = remote.origin + '/#computer=' + 'a'.repeat(43)
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ ...local, computers: [] }))
+    .mockResolvedValueOnce(new Response('limit', { status: 409 }))
+    .mockResolvedValueOnce(new Response('unauthorized', { status: 409 }))
+    .mockResolvedValueOnce(new Response('saveFailed', { status: 409 })))
+  await click('[aria-label="computer.title"]')
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="computer.link"]')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, url)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  for (const expected of ['computer.limit', 'computer.expired', 'computer.saveFailed']) {
+    await click('[aria-label="computer.pair"]')
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(expected)
+  }
+})
+
+it('lets the user cancel adding a computer and keeps the list hidden while inviting', async () => {
+  const url = local.origin + '/#computer=' + 'a'.repeat(43)
+  const waiting = { ...list, url, expiresAt: Date.now() + 30_000 }
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(waiting))
+    .mockResolvedValueOnce(Response.json(list)))
+  await click('[aria-label="computer.title"]')
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).not.toBeNull()
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).toBeNull()
+  const cancel = [...document.querySelectorAll('button')].find(button => button.textContent === 'computer.cancel')
+  expect(cancel).toBeDefined()
+  await act(async () => { cancel!.click() })
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).not.toBeNull()
+  await click('[role="dialog"] > button:last-child')
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector<HTMLInputElement>('input[readonly]')?.value).toBe(url)
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).toBeNull()
+  await click('[role="dialog"] > button:last-child')
+  expect(document.querySelector('[aria-label="computer.open 书房工作站"]')).not.toBeNull()
+})

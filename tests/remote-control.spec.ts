@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http'
 import { homedir, hostname as computerName, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1407,4 +1407,62 @@ it.skipIf(process.platform === 'win32')('closes the shared tunnel when the remai
   const target = join(a.home, 'ssh-target')
   expect(await readFile(target, 'utf8')).toContain('127.0.0.1')
   await vi.waitFor(async () => { await expect(readFile(target)).rejects.toThrow() }, { timeout: 3_000 })
+})
+
+it.skipIf(process.platform === 'win32')('reports limit when the target computer is full and still allows re-pairing an existing peer', async () => {
+  const create = await computers()
+  const a = await create('新电脑', 443)
+  const existing = await create('旧电脑', 8444)
+  let b = await create('满载机', 8443)
+  await b.unload()
+  const records = [
+    { name: '旧电脑', origin: existing.origin, key: 'k'.repeat(43) },
+    ...Array.from({ length: 11 }, (_, i) => ({
+      name: '电脑' + String(i), origin: 'https://203.0.113.10:' + String(9000 + i), key: 'k'.repeat(43),
+    })),
+  ]
+  const dataDir = join(b.home, 'dsh-remote-control')
+  await mkdir(dataDir, { recursive: true })
+  await writeFile(join(dataDir, 'computers.json'), JSON.stringify({ origin: b.origin, computers: records }))
+  b = await create('满载机', 8443)
+  const { url } = await b.command('inviteComputer')
+  const rejected = await a.post('pairComputer', { url })
+  expect(rejected.status).toBe(409)
+  expect(await rejected.text()).toBe('limit')
+  expect((await b.command('computers')).url).toBe(url)
+  await existing.command('pairComputer', { url })
+  expect((await existing.command('computers')).computers).toEqual([{ name: '满载机', origin: b.origin }])
+})
+
+it.skipIf(process.platform === 'win32')('reports unauthorized if the invitation is cancelled mid-confirm and saveFailed if storage is unwritable', async () => {
+  const create = await computers()
+  const a = await create('一号', 443)
+  const b = await create('二号', 8443)
+  await b.command('start')
+  const { url } = await b.command('inviteComputer')
+  const baseFetch = vi.mocked(globalThis.fetch).getMockImplementation()!
+  let cancelled = false
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const href = input instanceof Request ? input.url : input.toString()
+    if (!cancelled && href === a.origin + '/_dsh/computer') {
+      cancelled = true
+      await b.command('cancelComputer')
+    }
+    return baseFetch(input, init)
+  })
+  const midCancel = await a.post('pairComputer', { url })
+  expect(midCancel.status).toBe(409)
+  expect(await midCancel.text()).toBe('unauthorized')
+  const next = await b.command('inviteComputer')
+  const dir = join(a.home, 'dsh-remote-control')
+  await mkdir(dir, { recursive: true })
+  await chmod(dir, 0o500)
+  try {
+    const failed = await a.post('pairComputer', { url: next.url })
+    expect(failed.status).toBe(409)
+    expect(await failed.text()).toBe('saveFailed')
+    expect((await b.command('computers')).computers).toEqual([])
+  } finally {
+    await chmod(dir, 0o700)
+  }
 })

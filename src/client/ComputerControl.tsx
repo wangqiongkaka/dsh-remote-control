@@ -89,7 +89,7 @@ function ComputerDialog({ t, current, close, select }: Locale & {
       setRemoving(undefined)
       setLink('')
       setCopied(false)
-      setAdding(false)
+      if (action !== 'inviteComputer') setAdding(false)
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : ''
       if (action === 'inviteComputer' || /^(?:Invalid SSH |SSH |DSH Web )/u.test(code)) {
@@ -98,7 +98,7 @@ function ComputerDialog({ t, current, close, select }: Locale & {
       }
       setError(code === 'invalidInvitation' ? 'computer.invalidInvitation'
         : code === 'unauthorized' ? 'computer.expired' : code === 'limit' ? 'computer.limit'
-          : action === 'unpairComputer' ? 'computer.saveFailed' : 'computer.offline')
+          : code === 'saveFailed' || action === 'unpairComputer' ? 'computer.saveFailed' : 'computer.offline')
     } finally { setBusy(false) }
   }
   const form = list && !current && (adding || list.computers.length === 0 || invitation)
@@ -111,11 +111,14 @@ function ComputerDialog({ t, current, close, select }: Locale & {
     ? <Button variant="primary" onClick={() => { setAdding(true); setError(undefined) }}>{t('machines.add')}</Button>
     : invitation
       ? <Button variant="outline" disabled={busy} onClick={() => { void run('cancelComputer') }}>{t('computer.cancelInvite')}</Button>
-      : <Button variant="outline" disabled={busy} onClick={() => { void run('inviteComputer') }}>{t('computer.invite')}</Button>)
+      : <>
+        {adding && list.computers.length > 0 && <Button variant="outline" disabled={busy} onClick={cancel}>{t('computer.cancel')}</Button>}
+        <Button variant="outline" disabled={busy} onClick={() => { void run('inviteComputer') }}>{t('computer.invite')}</Button>
+      </>)
 
   return <Modal open title={t(removing ? 'computer.remove' : current ? 'machines.title' : 'computer.title')}
     {...(removing ? { tone: 'warning' as const } : {})} className="rc-pair-dialog" contentClassName="rc-pair-content"
-    onClose={() => { if (!busy) { if (removing) cancel(); else close() } }} closeLabel={t('close')} footer={footer}>
+    onClose={() => { if (!busy) { if (removing || (adding && !invitation)) cancel(); else close() } }} closeLabel={t('close')} footer={footer}>
     <div className="rc-computers">
       {removing ? <>
         <div className="rc-computer-meta"><ComputerIcon /><strong>{removing.name}</strong></div>
@@ -204,7 +207,8 @@ function RemoteComputer({ t, peer, close, switcher }: Locale & {
   }, [peer.origin, attempt])
 
   const retry = (): void => { setReady(false); setUrl(undefined); setError(undefined); setAttempt(n => n + 1) }
-  return <Modal open headless className="rc-computer-frame" title={peer.name} onClose={close} backdropBlur={false}>
+  return <Modal open headless className="rc-computer-frame" title={peer.name}
+    onClose={() => { if (!ready || error) close() }} backdropBlur={false}>
     <div className="rc-computer-bar">
       <Button size="sm" aria-label={t('computer.back')} onClick={close} icon={<IconChevronLeftOutlineRegular size={16} />}>
         {t('computer.back')}
@@ -221,6 +225,7 @@ function RemoteComputer({ t, peer, close, switcher }: Locale & {
       </div> : <>
         {!ready && <p style={styles.hint} role="status">{t('computer.opening')}</p>}
         {url && <iframe ref={frame} title={peer.name} src={url} referrerPolicy="no-referrer" hidden={!ready}
+          allow="clipboard-write"
           sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox" />}
       </>}
     </div>

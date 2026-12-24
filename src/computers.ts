@@ -29,8 +29,12 @@ async function exchange(origin: string, secret: string, body: object): Promise<R
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + secret },
     body: JSON.stringify(body),
   })
-  if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) {
-    await response.body?.cancel()
+  const json = response.headers.get('content-type')?.startsWith('application/json')
+  if (!response.ok || !json) {
+    if (response.status === 409 && json) {
+      const error = (await response.json().catch(() => null) as { error?: unknown } | null)?.error
+      if (error === 'limit') throw new Error('limit')
+    } else await response.body?.cancel()
     throw new Error(response.status === 401 ? 'unauthorized' : 'unreachable')
   }
   const result: unknown = await response.json()
@@ -70,15 +74,17 @@ export function computerPairs(
 
   const save = (next: Pair[]): void => {
     if (next.length > MACHINE_LIMIT) throw new Error('limit')
-    if (next.length === 0) rmSync(file, { force: true })
-    else {
-      mkdirSync(directory, { recursive: true, mode: 0o700 })
-      const temp = file + '.' + token()
-      try {
-        writeFileSync(temp, JSON.stringify({ origin, computers: next }), { mode: 0o600, flag: 'wx' })
-        renameSync(temp, file)
-      } finally { rmSync(temp, { force: true }) }
-    }
+    try {
+      if (next.length === 0) rmSync(file, { force: true })
+      else {
+        mkdirSync(directory, { recursive: true, mode: 0o700 })
+        const temp = file + '.' + token()
+        try {
+          writeFileSync(temp, JSON.stringify({ origin, computers: next }), { mode: 0o600, flag: 'wx' })
+          renameSync(temp, file)
+        } finally { rmSync(temp, { force: true }) }
+      }
+    } catch { throw new Error('saveFailed') }
     pairs = next
   }
   const remember = (peer: Pair): void => {
@@ -164,6 +170,10 @@ export function computerPairs(
       if (body.action === 'pair' && invitation && !invitation.claiming && Date.now() < invitation.expiresAt
         && equalToken(auth, invitation.ticket) && validName(body.name)
         && typeof body.nonce === 'string' && TOKEN.test(body.nonce)) {
+        if (pairs.length >= MACHINE_LIMIT && !pairs.some(p => p.origin === body.origin)) {
+          res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'limit' }))
+          return
+        }
         const current = invitation
         current.claiming = true
         try {
@@ -187,7 +197,12 @@ export function computerPairs(
         }
       }
       res.writeHead(401).end()
-    } catch { res.writeHead(409).end() }
+    } catch (error) {
+      const code = error instanceof Error ? error.message : ''
+      if (code === 'unauthorized') res.writeHead(401).end()
+      else if (code === 'limit') res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'limit' }))
+      else res.writeHead(409).end()
+    }
   }
 
   return { state, invite, cancel, pair, open, unpair, receive, hasPairs: () => pairs.length > 0 }
