@@ -12,6 +12,7 @@ interface Size { width: number; height: number; scale: number }
 /** Everything the phone may do to the page; nothing else reaches the browser. */
 type Action =
   | { type: 'touchStart' | 'touchMove'; x: number; y: number }
+  | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number }
   | { type: 'zoom'; x: number; y: number; factor: number }
   | { type: 'touchEnd' | 'touchCancel' | 'back' | 'reload' }
   | { type: 'text'; text: string }
@@ -75,6 +76,7 @@ function isAction(value: unknown): value is Action {
   if (!record(value)) return false
   switch (value.type) {
     case 'touchStart': case 'touchMove': return isPoint(value)
+    case 'wheel': return isPoint(value) && within(value.deltaX, -4096, 4096) && within(value.deltaY, -4096, 4096)
     case 'zoom': return isPoint(value) && within(value.factor, 0.1, 10)
     case 'touchEnd': case 'touchCancel': case 'back': case 'reload': return true
     case 'text': return typeof value.text === 'string' && value.text.length <= 10_000
@@ -120,7 +122,7 @@ function connect(child: ChildProcess, onEvent: (method: string, params: Json, se
 }
 
 /** One opened link: its own browser process, the page on screen and the pages it opened. */
-async function openPage(binary: string, profile: string, url: string, initial: Size, idleMs: number) {
+async function openPage(binary: string, profile: string, url: string, initial: Size, idleMs: number, mobile: boolean) {
   const id = randomUUID()
   const encoder = new TextEncoder()
   let size = initial
@@ -180,7 +182,7 @@ async function openPage(binary: string, profile: string, url: string, initial: S
     if (page === undefined) return
     acks.clear()
     tell('Emulation.setDeviceMetricsOverride', {
-      width: Math.round(size.width), height: Math.round(size.height), deviceScaleFactor: size.scale, mobile: true,
+      width: Math.round(size.width), height: Math.round(size.height), deviceScaleFactor: size.scale, mobile,
     })
     tell('Page.bringToFront')
     tell('Page.stopScreencast')
@@ -279,6 +281,9 @@ async function openPage(binary: string, profile: string, url: string, initial: S
       case 'touchStart': case 'touchMove':
         tell('Input.dispatchTouchEvent', { type: action.type, touchPoints: [{ x: action.x, y: action.y }] })
         break
+      case 'wheel':
+        tell('Input.dispatchMouseEvent', { type: 'mouseWheel', x: action.x, y: action.y, deltaX: action.deltaX, deltaY: action.deltaY })
+        break
       // The browser scrolls and taps from raw touches but does not zoom from them.
       case 'zoom':
         tell('Input.synthesizePinchGesture', { x: action.x, y: action.y, scaleFactor: action.factor, relativeSpeed: 4000, gestureSourceType: 'touch' })
@@ -374,8 +379,9 @@ export function remoteBrowser(profile: string, configured?: string, idleMs = IDL
     try { body = await request.json() } catch { return new Response('Invalid JSON', { status: 400 }) }
     if (!record(body)) return new Response('Invalid request', { status: 400 })
     if (typeof body.url === 'string') {
-      const { url } = body
-      if (!URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol) || !isSize(body)) {
+      const { url, mobile = true } = body
+      if (!URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)
+        || !isSize(body) || typeof mobile !== 'boolean') {
         return new Response('Invalid request', { status: 400 })
       }
       const size: Size = { width: body.width, height: body.height, scale: body.scale }
@@ -385,7 +391,7 @@ export function remoteBrowser(profile: string, configured?: string, idleMs = IDL
         return Response.json({ id: await serialize(async () => {
           // The profile admits one browser at a time.
           await page?.close()
-          const opened = await openPage(binary, profile, url, size, idleMs)
+          const opened = await openPage(binary, profile, url, size, idleMs, mobile)
           page = opened
           void opened.exited.then(() => { if (page === opened) page = undefined })
           return opened.id

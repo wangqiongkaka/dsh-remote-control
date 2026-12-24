@@ -196,4 +196,39 @@ it('is mounted only on pages that came through the remote entry', () => {
   document.head.append(marker)
   registerRemoteBrowser({ slots: { inject } } as never)
   expect(inject).toHaveBeenCalledWith('shell.overlay', expect.any(Function))
+  marker.remove()
+  inject.mockClear()
+  const computer = document.createElement('meta')
+  computer.setAttribute('data-dsh-remote-computer', '')
+  document.head.append(computer)
+  registerRemoteBrowser({ slots: { inject } } as never)
+  expect(inject).toHaveBeenCalledWith('shell.overlay', expect.any(Function))
+})
+
+it('uses desktop copy, opens with mobile: false and forwards wheel scrolling in computer control mode', async () => {
+  const computer = document.createElement('meta')
+  computer.setAttribute('data-dsh-remote-computer', '')
+  document.head.append(computer)
+  link('http://127.0.0.1:3000/app')
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('http://127.0.0.1:3000/app')
+  expect(button('computer.browserRemote')).toBeDefined()
+  expect(button('computer.browserLocal')).toBeDefined()
+  expect(button('browser.phone')).toBeUndefined()
+  await press('computer.browserLocal')
+  expect(window.open).toHaveBeenCalledWith('http://127.0.0.1:3000/app', '_blank', 'noopener,noreferrer')
+  expect(sent).toEqual([])
+
+  link('http://127.0.0.1:3000/app')
+  await press('computer.browserRemote')
+  expect(sent[0]).toMatchObject({ url: 'http://127.0.0.1:3000/app', mobile: false })
+  Stream.last.say('state', { url: 'http://127.0.0.1:3000/app', title: 'Local App', back: false, dialog: null })
+  Stream.last.say('frame', { id: 1, data: 'AAAA' })
+  await act(async () => { document.querySelector<HTMLImageElement>('[data-remote-browser] img')!.onload!(new Event('load')) })
+  sent = []
+
+  const stage = document.querySelector('[data-remote-browser-stage]')!
+  await act(async () => {
+    stage.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 40, clientY: 80, deltaX: 0, deltaY: 120 }))
+  })
+  expect(actions()).toEqual([{ type: 'wheel', x: 40, y: 80, deltaX: 0, deltaY: 120 }])
 })

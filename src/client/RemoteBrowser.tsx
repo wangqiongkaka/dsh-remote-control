@@ -8,7 +8,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
-import { proxiedFrame } from './SidebarToggle.tsx'
+import { computerFrame, proxiedFrame } from './SidebarToggle.tsx'
 
 const ROUTE = '/api/remote-control/browser'
 const RETRY_MS = 2_000
@@ -61,6 +61,14 @@ function sender(id: string, onClosed: () => void, onSent: (sent: boolean) => voi
     act: (action: Action): void => {
       const last = actions.at(-1)
       if (action.type === 'touchMove' && last?.type === 'touchMove') actions.pop()
+      else if (action.type === 'wheel' && last?.type === 'wheel') {
+        last.x = action.x
+        last.y = action.y
+        last.deltaX = Math.max(-4096, Math.min(4096, Number(last.deltaX) + Number(action.deltaX)))
+        last.deltaY = Math.max(-4096, Math.min(4096, Number(last.deltaY) + Number(action.deltaY)))
+        void pump()
+        return
+      }
       actions.push(action)
       void pump()
     },
@@ -117,29 +125,30 @@ export function RemoteBrowser({ t }: PropsLocale<typeof NS>): React.JSX.Element 
     return () => { document.removeEventListener('click', onClick, true) }
   }, [])
   const dismiss = (): void => { setLink(undefined) }
+  const desktop = computerFrame()
   return <>
     <Modal open={link !== undefined} onClose={dismiss} title={t('browser.choose')} closeLabel={t('close')}
-      description={t('browser.chooseHint')}>
+      description={t(desktop ? 'computer.browserHint' : 'browser.chooseHint')}>
       <div style={{ display: 'grid', gap: 12 }}>
         <p style={styles.url}>{link}</p>
         <Button type="button" variant="primary" style={styles.choice} onClick={() => {
           dismiss()
           if (link !== undefined) setPage({ url: link, attempt: 0 })
-        }}>{t('browser.computer')}</Button>
+        }}>{t(desktop ? 'computer.browserRemote' : 'browser.computer')}</Button>
         <Button type="button" variant="outline" style={styles.choice} onClick={() => {
           dismiss()
           window.open(link, '_blank', 'noopener,noreferrer')
-        }}>{t('browser.phone')}</Button>
+        }}>{t(desktop ? 'computer.browserLocal' : 'browser.phone')}</Button>
       </div>
     </Modal>
-    {page !== undefined && createPortal(<PageView key={page.attempt} url={page.url} t={t}
+    {page !== undefined && createPortal(<PageView key={page.attempt} url={page.url} desktop={desktop} t={t}
       onClose={() => { setPage(undefined) }}
       onReopen={(url) => { setPage({ url, attempt: page.attempt + 1 }) }} />, document.body)}
   </>
 }
 
-function PageView({ url, t, onClose, onReopen }: {
-  url: string; t: T; onClose: () => void; onReopen: (url: string) => void
+function PageView({ url, desktop, t, onClose, onReopen }: {
+  url: string; desktop: boolean; t: T; onClose: () => void; onReopen: (url: string) => void
 }): React.JSX.Element {
   const view = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -204,7 +213,7 @@ function PageView({ url, t, onClose, onReopen }: {
     })
     const open = async (): Promise<void> => {
       try {
-        const response = await post({ url, ...size() })
+        const response = await post({ url, ...size(), ...(desktop ? { mobile: false } : {}) })
         if (!response.ok) { finish(await response.text() === 'no-browser' ? 'browser.noBrowser' : 'browser.failed'); return }
         const opened = (await response.json() as { id: string }).id
         if (disposed) { void post({ id: opened, close: true }).catch(() => {}); return }
@@ -227,10 +236,29 @@ function PageView({ url, t, onClose, onReopen }: {
       remote.current?.stop()
       if (id !== undefined) void post({ id, close: true }).catch(() => {})
     }
-  }, [url])
+  }, [url, desktop])
 
   const act = (type: string, more: object = {}): void => { remote.current?.act({ type, ...more }) }
   const live = drawn && ended === undefined
+  const liveRef = useRef(live)
+  liveRef.current = live
+
+  useEffect(() => {
+    const area = stage.current
+    if (area === null) return
+    const onWheel = (event: WheelEvent): void => {
+      if (!liveRef.current) return
+      event.preventDefault()
+      const box = area.getBoundingClientRect()
+      const clamp = (value: number): number => Math.max(-4096, Math.min(4096, value))
+      remote.current?.act({
+        type: 'wheel', x: event.clientX - box.left, y: event.clientY - box.top,
+        deltaX: clamp(event.deltaX), deltaY: clamp(event.deltaY),
+      })
+    }
+    area.addEventListener('wheel', onWheel, { passive: false })
+    return () => { area.removeEventListener('wheel', onWheel) }
+  }, [])
 
   const track = (event: PointerEvent<HTMLDivElement>): { x: number; y: number } => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -335,7 +363,7 @@ function PageView({ url, t, onClose, onReopen }: {
 }
 
 export function registerRemoteBrowser(ctx: Context): void {
-  if (!proxiedFrame()) return
+  if (!proxiedFrame() && !computerFrame()) return
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'remote-control.browser', locale: NS,
   }, RemoteBrowser))

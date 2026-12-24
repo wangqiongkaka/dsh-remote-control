@@ -68,8 +68,8 @@ afterEach(async () => {
 const post = (body: object): Promise<Response> => browser.fetch(new Request(ROUTE, { method: 'POST', body: JSON.stringify(body) }))
 
 /** Play the phone: draw every frame, keep the latest state. */
-async function open(path: string) {
-  const response = await post({ url: origin + path, ...SIZE })
+async function open(path: string, extra: Record<string, unknown> = {}) {
+  const response = await post({ url: origin + path, ...SIZE, ...extra })
   expect(response.status).toBe(200)
   const { id } = await response.json() as { id: string }
   const phone = { id, frames: 0, state: undefined as Record<string, unknown> | undefined, closed: false,
@@ -228,11 +228,22 @@ it('refuses anything but web pages and known actions', async () => {
     expect((await post({ url, ...SIZE })).status).toBe(400)
   }
   expect((await post({ url: origin, width: 0, height: 1, scale: 1 })).status).toBe(400)
+  expect((await post({ url: origin, ...SIZE, mobile: 'no' })).status).toBe(400)
   for (const action of [{ type: 'evaluate' }, { type: 'key', key: 'constructor' }, { type: 'text', text: 1 },
-    { type: 'touchStart', x: 1 }, { type: 'touchStart', x: 'a', y: 0 }, { type: 'zoom', x: 1, y: 1, factor: 0 }]) {
+    { type: 'touchStart', x: 1 }, { type: 'touchStart', x: 'a', y: 0 }, { type: 'zoom', x: 1, y: 1, factor: 0 },
+    { type: 'wheel', x: 1, y: 1, deltaX: 0 }, { type: 'wheel', x: 1, y: 1, deltaX: 0, deltaY: 9999 }]) {
     expect((await post({ id: 'x', actions: [action] })).status).toBe(400)
   }
   expect((await post({ id: 'x', actions: [] })).status).toBe(404)
+})
+
+real('supports desktop mode and mouse wheel scrolling', { timeout: 60_000 }, async () => {
+  const desktop = await open('/', { width: 1000, height: 700, scale: 1, mobile: false })
+  await vi.waitFor(() => { expect(desktop.frames).toBeGreaterThan(0) }, 10_000)
+  expect(desktop.picture).toEqual({ width: 1000, height: 700 })
+  await desktop.act({ type: 'wheel', x: 200, y: 200, deltaX: 0, deltaY: 300 })
+  await vi.waitFor(() => { expect(seen).toContain('scroll true') }, 5_000)
+  await desktop.leave()
 })
 
 it('reports a browser that cannot start', async () => {
